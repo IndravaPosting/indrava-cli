@@ -143,6 +143,9 @@ export async function prepare(
       for (const channelId of await resolveChannels([t.channelId], get, resolved))
         if (!targets.some((x) => x.channelId === channelId)) targets.push({ ...t, channelId });
     out.targets = targets;
+    // the API refuses partner channels by id unless told: here they can only have come from a
+    // word naming them or "all+broadcast" ("all" never takes them), so the user meant them
+    if (words.some((w) => w !== "all")) out.includeBroadcast = true;
   }
   const id = async (v: unknown) => (isFile(v) && upload ? upload(v) : String(v));
   const ids = (list: unknown[] = []) => Promise.all(list.map(id));

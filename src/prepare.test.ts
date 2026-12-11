@@ -27,6 +27,7 @@ test("ids alone need no lookup", async () => {
   const get = vi.fn();
   expect(await prepare({ targets: [{ channelId: A }] }, get)).toEqual({
     targets: [{ channelId: A }],
+    includeBroadcast: true,
   });
   expect(get).not.toHaveBeenCalled();
 });
@@ -48,6 +49,7 @@ test("channels, local media, cover, captions and campaign become the API's body"
     upload,
   );
   expect(body).toEqual({
+    includeBroadcast: true,
     parts: [{ text: "hi", mediaIds: ["m_old", "m_up"] }],
     targets: [
       { channelId: "c1", settings: { utm: { campaign: "own" } } },
@@ -79,4 +81,18 @@ test("all leaves partner broadcasts out; a big or all-channel send needs a yes",
     "instagram @crosslycommerce (c1)",
   ]);
   expect(needsConfirm(["c1", "c2", "c3", "b1", "x5", "x6"], list, new Map())).toHaveLength(6);
+});
+
+test('"all" alone never confirms partner channels', async () => {
+  const get = vi.fn(async (path: string) =>
+    path.startsWith("/channels")
+      ? [
+          { id: "c1", provider: "x", name: "X", status: "active" },
+          { id: "p1", provider: "discord-broadcast", name: "P", status: "active", broadcast: true },
+        ]
+      : [],
+  );
+  const body = await prepare({ channels: "all" }, get as never);
+  expect(body.targets).toEqual([{ channelId: "c1" }]);
+  expect(body.includeBroadcast).toBeUndefined();
 });
