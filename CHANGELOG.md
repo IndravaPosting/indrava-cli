@@ -4,9 +4,6 @@
 
 - Sends `includeBroadcast: true` when you named the channels yourself (ids, words or `all+broadcast`); the API now refuses partner broadcast channels by id without it. `all` alone never reaches them.
 
-## 0.2.8
-
-- Reads, dry runs and validate are retried on 502, 503 and 504 (0.5 s, 1 s, 2 s, 4 s); sends that publish are never retried.
 
 ## 0.2.8
 
