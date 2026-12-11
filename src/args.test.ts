@@ -212,6 +212,14 @@ test("posts create|schedule|publish take --data, with the flags over it", () => 
   );
   expect(() => withAction("draft", "posts schedule --data @p.json")).toThrow(/use `posts create`/);
   expect(() => withAction("queue", "posts publish --data @p.json")).toThrow(/use `posts save`/);
+  // a dry run in the file previews its own action with any command
+  expect(
+    saveBody(p("posts create --data @p.json") as never, () => ({
+      ...file,
+      action: "now",
+      dryRun: true,
+    })),
+  ).toMatchObject({ action: "now", dryRun: true });
   // a command that takes no --data says which one does
   expect(() => p("posts import a.csv --data x")).toThrow(/bulk import/);
 });

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.2
+
+- A dry run (`"dryRun": true` in `--data`) previews the file's own `action` with any `posts` command instead of being refused as a conflict.
+
 ## 0.2.1
 
 - `posts create|schedule|publish --data`: an `action` in the file that differs from the

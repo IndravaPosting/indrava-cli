@@ -463,8 +463,10 @@ export function saveBody(
   read: (data: string) => Record<string, unknown>,
 ) {
   const base = cmd.data ? read(cmd.data) : {};
+  // a dry run sends nothing, so the file's own action is previewed as written
+  const preview = base.dryRun === true;
   // never override an action the file asked for: a silent draft looked like a publish (R7-1)
-  if (base.action !== undefined && base.action !== cmd.action) {
+  if (!preview && base.action !== undefined && base.action !== cmd.action) {
     const verb = { draft: "create", schedule: "schedule", now: "publish" }[cmd.action];
     const right =
       { now: "publish", schedule: "schedule", draft: "create" }[String(base.action)] ?? "save";
@@ -482,7 +484,7 @@ export function saveBody(
     ...base,
     ...(parts && { parts }),
     ...(cmd.channels.length && { targets: cmd.channels.map((channelId) => ({ channelId })) }),
-    action: cmd.action,
+    action: preview && base.action !== undefined ? base.action : cmd.action,
     ...(cmd.at && { scheduledAt: cmd.at }),
   };
 }
