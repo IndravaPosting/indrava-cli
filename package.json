@@ -1,6 +1,6 @@
 {
   "name": "@indrava/cli",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Command-line client for the Indrava API (social media scheduler)",
   "license": "MIT",
   "keywords": ["indrava", "social-media", "scheduler", "cli"],
@@ -21,7 +21,7 @@
     "prepublishOnly": "npm run build"
   },
   "dependencies": {
-    "@indrava/sdk": "^0.1.0"
+    "@indrava/sdk": "^0.2.0"
   },
   "devDependencies": {
     "@types/node": "26.6.11",
