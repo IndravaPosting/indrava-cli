@@ -560,14 +560,15 @@ async function follow(
   const outcome = await watch(
     () => api<Watched>(apiUrl, "GET", `/posts/${encodeURIComponent(id)}`),
     { until, ...wait },
+    // with --json, stdout is the one final object; each change goes to stderr as NDJSON
     (c) =>
-      console.log(
-        asJson
-          ? JSON.stringify(c)
-          : [c.channelId ?? `post ${c.postId}`, c.status, c.error ?? c.remoteUrl ?? c.reason ?? ""]
+      asJson
+        ? console.error(JSON.stringify(c))
+        : console.log(
+            [c.channelId ?? `post ${c.postId}`, c.status, c.error ?? c.remoteUrl ?? c.reason ?? ""]
               .join("\t")
               .trimEnd(),
-      ),
+          ),
   );
   const links = await api<Parameters<typeof finalSummary>[1]>(
     apiUrl,

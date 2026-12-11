@@ -26,6 +26,12 @@ const server = createServer(async (req: IncomingMessage, res) => {
         ? { channels: [{ channelId: "c1", text: "B", links: [{ short: "s.io/l/1" }], errors: [] }] }
         : { id: "p1" },
     );
+  else if (req.url === "/api/v1/posts/p1")
+    send(200, {
+      id: "p1",
+      status: "published",
+      targets: [{ channelId: "c1", status: "published", remoteUrl: "https://x/1", published: [] }],
+    });
   else if (req.url === "/api/v1/channels/providers")
     send(200, [
       { id: "x", connect: "oauth", connectFields: [], oauthFields: [] },
@@ -215,4 +221,17 @@ test("a read that meets a 502 is retried", async () => {
   const out = await cli(["whoami", "--json"]);
   expect(out.code ?? 0).toBe(0);
   expect(seen.filter((s) => s.url === "/api/v1/me").length).toBeGreaterThanOrEqual(2);
+});
+
+test("--wait --json: stdout is one JSON object, the status lines go to stderr", async () => {
+  const out = await cli([
+    "posts",
+    "publish",
+    "--data",
+    '{"parts":[{"text":"hi"}],"channels":["c1"]}',
+    "--wait",
+    "--json",
+    "--yes",
+  ]);
+  expect(JSON.parse(out.stdout)).toMatchObject({ id: "p1", exitCode: 0 });
 });

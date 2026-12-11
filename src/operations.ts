@@ -1138,7 +1138,7 @@ export type Operations = {
   /** Create or update a broadcast group */
   "broadcasts.groups.save": { input: ({ id?: string; name: string; description?: string; clientId?: string | null; variables?: Record<string, string | number | boolean | null>; testWebhook?: string | null; username?: string | null; avatarUrl?: string | null; embedColor?: number | null; embedFooter?: string | null; embedImage?: string | null; allowPartnerPingEveryone?: boolean }); output: { id: string } };
   /** Import broadcast groups and saved messages from JSON */
-  "broadcasts.import": { input: ({ data: string; clientId?: string | null }); output: { created: number; updated: number; errors: ({ kind: "group" | "message"; name: string; reason: string })[] } };
+  "broadcasts.import": { input: ({ data: string; clientId?: string | null; dryRun?: boolean }); output: { created: number; updated: number; errors: ({ kind: "group" | "message"; name: string; reason: string })[] } };
   /** Get a saved broadcast message */
   "broadcasts.messages.get": { input: ({ id: string }); output: { id: string; clientId: string | null; name: string; tags: (string)[]; content: string; embeds: ({ title?: string; description?: string; url?: string; color?: number; timestamp?: string; footer?: { text?: string; icon_url?: string }; image?: { url?: string }; thumbnail?: { url?: string }; author?: { name?: string; url?: string; icon_url?: string }; fields?: ({ name: string; value: string; inline?: boolean })[] })[]; buttons: ({ label: string; url: string })[]; defaultVariables: Record<string, string | number | boolean | null>; version: number; createdAt: string; updatedAt: string } };
   /** List saved broadcast messages */
@@ -1680,7 +1680,7 @@ export type Operations = {
   /** Rewrite a question or rule */
   "knowledge.update": { input: ({ id: string }) & ({ title: string; body: string }); output: { ok: true } };
   /** What a channel's platform allows and how much is used */
-  "limits.channel": { input: ({ id: string }); output: { limits: ({ used: number; limit: number; windowHours: number; source: "platform" | "indrava"; shared?: boolean })[]; credits?: { left: number; currency: "USD"; perPost: { text: number; withLink: number; image: number; video: number } } } };
+  "limits.channel": { input: ({ id: string }); output: { limits: ({ used: number; limit: number; windowHours: number; source: "platform" | "indrava"; shared?: boolean; unit?: "units" })[]; credits?: { left: number; currency: "USD"; perPost: { text: number; withLink: number; image: number; video: number } } } };
   /** Add a domain's DNS records through a Cloudflare API token, then verify */
   "linkDns.cloudflare": { input: ({ host: string }) & ({ apiToken: string }); output: { verified: boolean; mode: "subdomain" | "path"; pathPrefix?: string | null; records: ({ type: "CNAME" | "TXT"; name: string; value: string })[]; setup?: { mode: "subdomain" | "path"; host: string; pathPrefix: string | null; target: string; verify: { method: "dns" | "http"; url?: string; record: string; token: string }; steps: ({ platform: "cloudflare" | "vercel" | "netlify" | "nextjs" | "nginx" | "apache" | "dns"; kind: "proxy" | "redirect" | "dns"; title: string; file?: string; snippet: string })[] } | null; https?: "pending" | "ready" | "unavailable"; code?: "custom_domains_unavailable" } };
   /** A Domain Connect link that adds a domain's DNS records */
@@ -1722,7 +1722,7 @@ export type Operations = {
   /** Clicks per day and referrer, for one link or all of them */
   "links.stats": { input: ({ id?: string; from: string; to: string }); output: ({ linkId: string; day: string; referrer: string; count: number })[] };
   /** Change the workspace's link settings */
-  "links.updateSettings": { input: ({ shorten?: boolean; shortenOnX?: boolean; ask?: boolean; utm?: { source?: string; medium?: string; campaign?: string; term?: string; content?: string }; shortenerId?: string | null }); output: { ok: true } };
+  "links.updateSettings": { input: ({ shorten?: boolean; shortenOnX?: boolean; ask?: boolean; utm?: { source?: string; medium?: string; campaign?: string; term?: string; content?: string }; shortenerId?: string | null; firstComment?: string | null }); output: { ok: true } };
   /** Verify a claimed domain by its DNS records */
   "links.verifyDomain": { input: ({ host: string }); output: { verified: boolean; mode: "subdomain" | "path"; pathPrefix?: string | null; records: ({ type: "CNAME" | "TXT"; name: string; value: string })[]; setup?: { mode: "subdomain" | "path"; host: string; pathPrefix: string | null; target: string; verify: { method: "dns" | "http"; url?: string; record: string; token: string }; steps: ({ platform: "cloudflare" | "vercel" | "netlify" | "nextjs" | "nginx" | "apache" | "dns"; kind: "proxy" | "redirect" | "dns"; title: string; file?: string; snippet: string })[] } | null; https?: "pending" | "ready" | "unavailable"; code?: "custom_domains_unavailable" } };
   /** Reply to, like or repost a hit */

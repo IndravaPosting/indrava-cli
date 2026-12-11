@@ -44,7 +44,7 @@ run it first, and stop if a scope you need is missing.
     indrava posts schedule --text "..." --channel <id> --at <ISO time>
     indrava posts publish  --text "..." --channel <id>                  # goes out now
     indrava posts publish  --data @post.json --wait   # whole body from JSON; flags go over it
-    indrava posts watch <id> --json   # a JSON line per channel status until all are done
+    indrava posts watch <id> --json   # stdout: one final JSON object; stderr: NDJSON per status change
     indrava posts submit <id>      # send a draft on: for approval where the workspace asks
     indrava posts enqueue <id>     # schedule a draft at the next free slot of each channel
     indrava posts list --status scheduled --limit 20 --json

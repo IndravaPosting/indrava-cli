@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.10
+
+- `--wait --json` / `posts watch --json`: stdout is one final JSON object; each status change goes to stderr as NDJSON.
+
 ## 0.2.9
 
 - Sends `includeBroadcast: true` when you named the channels yourself (ids, words or `all+broadcast`); the API now refuses partner broadcast channels by id without it. `all` alone never reaches them.
