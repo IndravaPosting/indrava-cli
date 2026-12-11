@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { spawn } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -15,7 +16,15 @@ import {
   type Wait,
 } from "#/args.ts";
 import { buildRequest } from "#/operations.ts";
-import { type Channel, prepare, type Resolved, resolveChannels, sha256 } from "#/prepare.ts";
+import {
+  type Channel,
+  channelLabel,
+  needsConfirm,
+  prepare,
+  type Resolved,
+  resolveChannels,
+  sha256,
+} from "#/prepare.ts";
 import { store } from "#/store.ts";
 import { resumableUpload } from "#/upload.ts";
 import { VERSION } from "#/version.ts";
@@ -303,6 +312,81 @@ const prepared = (
 const resolvedLines = (resolved: Resolved) =>
   [...resolved].map(([word, to]) => `channel "${word}" → ${to.join(", ")}`);
 
+/** R12-1: a publish or schedule to more than 5 channels, or to "all", is listed and needs a yes. */
+async function confirmTargets(apiUrl: string, body: Record<string, unknown>, resolved: Resolved) {
+  const ids = ((body.targets as { channelId: string }[] | undefined) ?? []).map((t) => t.channelId);
+  if (ids.length <= 5 && !resolved.has("all") && !resolved.has("all+broadcast")) return;
+  const list = needsConfirm(ids, await api<Channel[]>(apiUrl, "GET", "/channels"), resolved);
+  if (!list) return;
+  const said = `This goes to ${ids.length} channel${ids.length === 1 ? "" : "s"}:\n${list.map((l) => `  ${l}`).join("\n")}`;
+  if (!process.stdin.isTTY)
+    throw new UsageError(`${said}\nNo terminal to ask: add --yes to go ahead`);
+  console.error(said);
+  const rl = createInterface({ input: process.stdin, output: process.stderr });
+  const answer = await rl.question("Go ahead? [y/N] ");
+  rl.close();
+  if (!/^y(es)?$/i.test(answer.trim())) throw new UsageError("Stopped: nothing was sent");
+}
+
+/** channels connect: a one-provider invite link, an OAuth sign-in URL, or typed fields. */
+async function channelsConnect(cmd: Command & { name: "channels connect" }, apiUrl: string) {
+  const send = <T>(path: string, body: unknown) => api<T>(apiUrl, "POST", path, body);
+  const dry = (path: string, body: unknown) =>
+    dryRun(apiUrl, { method: "POST", path, body: JSON.stringify(body) });
+  if (cmd.invite) {
+    const body = {
+      provider: cmd.provider,
+      ...(cmd.clientName && { clientId: await clientId(apiUrl, cmd.clientName) }),
+      ...(cmd.expiresIn && { expiresIn: cmd.expiresIn }),
+    };
+    if (cmd.dryRun) return dry("/channels/invites", body);
+    const invite = await send<{ id: string; url: string; expiresAt?: string }>(
+      "/channels/invites",
+      body,
+    );
+    console.error("Send this link to the account's owner:");
+    return { data: invite, lines: [invite.url] };
+  }
+  type Field = { key: string; label: string; optional?: boolean };
+  const providers = await api<
+    { id: string; connect: "oauth" | "fields"; connectFields: Field[]; oauthFields?: Field[] }[]
+  >(apiUrl, "GET", "/channels/providers");
+  const p = providers.find((x) => x.id === cmd.provider);
+  if (!p)
+    throw new UsageError(
+      `Unknown provider "${cmd.provider}"; one of: ${providers.map((x) => x.id).join(", ")}`,
+    );
+  const wanted = (p.connect === "oauth" ? p.oauthFields : p.connectFields) ?? [];
+  const missing = wanted.filter((f) => !f.optional && !(f.key in cmd.fields));
+  if (missing.length)
+    throw new UsageError(
+      [
+        `${p.id} needs these fields (--field key=value):`,
+        ...wanted.map((f) => `  ${f.key}\t${f.label}${f.optional ? " (optional)" : ""}`),
+      ].join("\n"),
+    );
+  if (p.connect === "fields") {
+    const body = { provider: p.id, credentials: cmd.fields };
+    if (cmd.dryRun) return dry("/channels/connect", body);
+    const c = await send<Channel & { status: string }>("/channels/connect", body);
+    return { data: c, lines: [`Connected ${channelLabel(c)} (${c.id})`] };
+  }
+  const body = { provider: p.id, fields: cmd.fields };
+  if (cmd.dryRun) return dry("/channels/oauth/start", body);
+  const start = await send<{ url: string; connectionId: string }>("/channels/oauth/start", body);
+  console.error(
+    `Sign in at the URL below; the app's Channels screen finishes the connection (or: indrava connections complete --connection-id ${start.connectionId})`,
+  );
+  if (cmd.open && process.stdout.isTTY)
+    spawn(process.platform === "darwin" ? "open" : "xdg-open", [start.url], {
+      stdio: "ignore",
+      detached: true,
+    })
+      .on("error", () => {})
+      .unref();
+  return { data: start, lines: [start.url] };
+}
+
 /** The answer of POST /posts with dryRun as a table: `channels[]`, else the older `problems`. */
 function previewTable(
   data: { channels?: ChannelPreview[]; problems?: Parameters<typeof previewRows>[0] },
@@ -538,8 +622,13 @@ async function run(
       // flags win over --data: the file is the base, the command line the change
       let input = { ...(cmd.data === undefined ? {} : readData(cmd.data)), ...cmd.input };
       if (cmd.clientName) input.clientId = await clientId(apiUrl, cmd.clientName);
-      if (cmd.id === "posts.save" || cmd.id === "posts.validate")
-        input = await prepared(apiUrl, input, cmd.dryRun);
+      if (cmd.id === "posts.save" || cmd.id === "posts.validate") {
+        const resolved: Resolved = new Map();
+        input = await prepared(apiUrl, input, cmd.dryRun, resolved);
+        const sends = ["now", "schedule"].includes(String(input.action)) && !input.dryRun;
+        if (cmd.id === "posts.save" && sends && !cmd.dryRun && !cmd.yes)
+          await confirmTargets(apiUrl, input, resolved);
+      }
       if (cmd.mergeDefaults) {
         const current = await api<{ defaults?: object }>(
           apiUrl,
@@ -582,15 +671,16 @@ async function run(
       }
       if (cmd.id === "channels.list") {
         // a header and the columns a person reads; --fields picks them, also for --json
-        const fields = cmd.fields ?? ["id", "provider", "name", "handle", "status", "clientId"];
+        const fields = cmd.fields ?? ["id", "provider", "handle", "name", "status", "clientId"];
         const list = (data as Record<string, unknown>[]).map((c) =>
           Object.fromEntries(fields.map((f) => [f, c[f] ?? null])),
         );
         return {
           data: cmd.fields ? list : data,
-          lines: [fields, ...list.map((c) => fields.map((f) => cell(c[f])[0] ?? "-"))].map((r) =>
-            r.join("\t"),
-          ),
+          lines: [
+            fields.map((f) => (f === "clientId" ? "client" : f)),
+            ...list.map((c) => fields.map((f) => cell(c[f])[0] ?? "-")),
+          ].map((r) => r.join("\t")),
         };
       }
       return { data: data ?? { ok: true }, lines: rows(data) };
@@ -686,6 +776,7 @@ async function run(
       }
       if (cmd.dryRun)
         return dryRun(apiUrl, { method: "POST", path: "/posts", body: JSON.stringify(body) });
+      if (cmd.action !== "draft" && !cmd.yes) await confirmTargets(apiUrl, body, resolved);
       const data = await api<{ id: string }>(
         apiUrl,
         "POST",
@@ -708,6 +799,8 @@ async function run(
         cmd.json,
       );
     }
+    case "channels connect":
+      return channelsConnect(cmd, apiUrl);
     case "posts watch":
       return follow(apiUrl, cmd.id, "settled", cmd.wait, cmd.json);
   }

@@ -4,15 +4,29 @@ import { createHash } from "node:crypto";
 import { createReadStream, existsSync, statSync } from "node:fs";
 import { UsageError } from "#/args.ts";
 
-export type Channel = { id: string; name: string; provider: string; handle?: string | null };
+export type Channel = {
+  id: string;
+  name: string;
+  provider: string;
+  handle?: string | null;
+  broadcast?: boolean;
+};
 export type ChannelSet = { id: string; name: string; channelIds: string[] };
 type Get = <T>(path: string) => Promise<T>;
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const same = (a: string | null | undefined, b: string) =>
   !!a && a.toLowerCase() === b.toLowerCase();
-const label = (c: Channel) =>
-  `${c.id}  ${c.provider}  ${c.name}${c.handle ? `  @${c.handle}` : ""}`;
+/** A channel as every table and message prints it: `provider @handle`, else `provider name`. */
+export const channelLabel = (c: {
+  provider: string;
+  name?: string | null;
+  handle?: string | null;
+}) => `${c.provider} ${c.handle ? `@${c.handle.replace(/^@/, "")}` : (c.name ?? "")}`.trimEnd();
+const label = (c: Channel) => `${c.id}  ${channelLabel(c)}`;
+// partner broadcast channels fan out to other people's servers: only "all+broadcast" takes them
+// (the provider check: APIs before `broadcast` was in GET /channels)
+const broadcast = (c: Channel) => c.broadcast ?? c.provider.endsWith("-broadcast");
 
 /**
  * The channels one `--channel` word stands for, first match wins: `all`, a channel id, a
@@ -21,7 +35,8 @@ const label = (c: Channel) =>
  * post must never go to an account nobody meant.
  */
 export function match(spec: string, channels: Channel[], sets: ChannelSet[]): string[] {
-  if (spec === "all") return channels.map((c) => c.id);
+  if (spec === "all") return channels.filter((c) => !broadcast(c)).map((c) => c.id);
+  if (spec === "all+broadcast") return channels.map((c) => c.id);
   const byId = channels.find((c) => c.id === spec);
   if (byId) return [byId.id];
   const set = sets.find((s) => same(s.name, spec));
@@ -42,7 +57,7 @@ export function match(spec: string, channels: Channel[], sets: ChannelSet[]): st
   );
 }
 
-/** What each word stood for, as `provider:name (id)`: printed so a person sees where it goes. */
+/** What each word stood for, as `provider @handle (id)`: printed so a person sees where it goes. */
 export type Resolved = Map<string, string[]>;
 
 /** Every word to channel ids, with one GET /channels (and /sets) only when a word is not an id. */
@@ -62,13 +77,29 @@ export async function resolveChannels(
         const ids = match(s, channels, sets);
         const name = (id: string) => {
           const c = channels.find((x) => x.id === id);
-          return c ? `${c.provider}:${c.name} (${id})` : id;
+          return c ? `${channelLabel(c)} (${id})` : id;
         };
         resolved?.set(s, ids.map(name));
         return ids;
       }),
     ),
   ];
+}
+
+/**
+ * The channels a publish or schedule goes to, when they need a yes first: more than 5, or
+ * "all" was used. Undefined when no confirmation is needed.
+ */
+export function needsConfirm(
+  ids: string[],
+  channels: Channel[],
+  resolved: Resolved,
+): string[] | undefined {
+  if (ids.length <= 5 && !resolved.has("all") && !resolved.has("all+broadcast")) return;
+  return ids.map((id) => {
+    const c = channels.find((x) => x.id === id);
+    return c ? `${channelLabel(c)} (${id})` : id;
+  });
 }
 
 export const sha256 = (file: string) =>

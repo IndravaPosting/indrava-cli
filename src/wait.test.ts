@@ -137,7 +137,7 @@ test("the final summary and the preview rows", () => {
   );
   expect(rows).toEqual([
     {
-      channel: "instagram:Crossly",
+      channel: "instagram Crossly",
       text: "Hello world",
       link: "https://shop",
       firstComment: "link below (+2 min)",
@@ -170,7 +170,7 @@ test("preview rows from channels[]: short link first, comment delay, pin, proble
   );
   expect(rows).toEqual([
     {
-      channel: "x:Main",
+      channel: "x Main",
       text: "Hello",
       link: "s.io/l/1",
       firstComment: "Start free (+3 min)",

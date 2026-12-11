@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test, vi } from "vitest";
 import { UsageError } from "#/args.ts";
-import { match, prepare } from "#/prepare.ts";
+import { match, needsConfirm, prepare } from "#/prepare.ts";
 
 const A = "11111111-1111-1111-1111-111111111111";
 const channels = [
@@ -67,5 +67,16 @@ test("an exact name wins over a platform id, and the resolution is recorded", as
   const resolved = new Map<string, string[]>();
   const get = vi.fn(async (path: string) => (path === "/sets" ? sets : list)) as never;
   await prepare({ channels: ["launch"] }, get, undefined, resolved);
-  expect(resolved.get("launch")).toEqual(["instagram:Crossly (c1)", "x:Shop (c3)"]);
+  expect(resolved.get("launch")).toEqual(["instagram @crosslycommerce (c1)", "x Shop (c3)"]);
+});
+
+test("all leaves partner broadcasts out; a big or all-channel send needs a yes", () => {
+  const list = [...channels, { id: "b1", name: "Partners", provider: "discord-broadcast" }];
+  expect(match("all", list, sets)).toEqual(["c1", "c2", "c3"]);
+  expect(match("all+broadcast", list, sets)).toEqual(["c1", "c2", "c3", "b1"]);
+  expect(needsConfirm(["c1", "c2"], list, new Map())).toBeUndefined();
+  expect(needsConfirm(["c1"], list, new Map([["all", []]]))).toEqual([
+    "instagram @crosslycommerce (c1)",
+  ]);
+  expect(needsConfirm(["c1", "c2", "c3", "b1", "x5", "x6"], list, new Map())).toHaveLength(6);
 });

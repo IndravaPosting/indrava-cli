@@ -1,6 +1,6 @@
 {
   "name": "@indrava/cli",
-  "version": "0.2.6",
+  "version": "0.2.7",
   "description": "Command-line client for the Indrava API",
   "license": "MIT",
   "private": true,

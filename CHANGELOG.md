@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.7
+
+- `all` leaves out partner broadcast channels; `all+broadcast` includes them.
+- Asks before sending to more than 5 channels or to `all` (`--yes` skips; no terminal and no `--yes` refuses with the list).
+- `indrava channels connect <provider>`: the sign-in link, the fields a platform needs, or `--invite` for a one-platform link.
+- Channels are shown as `platform @handle`; `channels list` has a `handle` column.
+
 ## 0.2.6
 
 - `indrava doctor`, `--version`/`-v`, version and API address on every error.

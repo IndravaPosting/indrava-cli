@@ -35,7 +35,12 @@ is kept in `$XDG_CONFIG_HOME/indrava/cli.json` (`~/.config/indrava/cli.json`; `%
 on Windows), its secrets in the OS keychain where there is one.
 Without `posts:publish` a key only saves drafts.
 A `--channel` word is `all` or the first match of: id, channel set name, exact `@handle`, exact
-channel name, platform id; preview and `--wait` print what each word became.
+channel name, platform id; preview and `--wait` print what each word became. `all` is every
+publishing channel (partner broadcast channels left out); `all+broadcast` adds them. A publish or
+schedule to more than 5 channels, or to `all`, lists them (`provider @handle (id)`) and asks on a
+terminal; without one it exits 2 unless `--yes`. `channels connect <provider>` prints an OAuth
+sign-in URL (opened unless `--no-open`), or the fields to pass as `--field key=value`;
+`--invite [--client name]` prints a connect link for someone else.
 
 ## Release
 

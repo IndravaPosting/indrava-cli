@@ -1,6 +1,7 @@
 // Ported from the SDK's waitUntilSettled (the CLI has no runtime dependency), plus a line per
 // change and the "accepted" stop for posts that are not meant to go out yet.
 
+import { channelLabel } from "#/prepare.ts";
 export type Target = {
   id: string;
   channelId: string;
@@ -168,7 +169,7 @@ const trim = (s: string, n: number) => {
 /** posts preview: one row per target from a dry run's problems (`preview` entries and the rest). */
 export function previewRows(
   problems: Problem[],
-  channels: { id: string; name: string; provider: string }[],
+  channels: { id: string; name: string; provider: string; handle?: string | null }[],
 ) {
   // null: a problem of the post as a whole, its own row
   const ids = [...new Set(problems.map((p) => p.channelId))];
@@ -176,7 +177,7 @@ export function previewRows(
     const mine = problems.filter((p) => p.channelId === id);
     const v = mine.find((p) => p.code === "preview")?.preview;
     const ch = channels.find((c) => c.id === id);
-    const name = id === null ? "(post)" : ch ? `${ch.provider}:${ch.name}` : id;
+    const name = id === null ? "(post)" : ch ? channelLabel(ch) : id;
     const comment = v?.parts.find((p) => p.kind === "comment");
     const first = v?.firstComment ?? comment?.text;
     const cover =
@@ -223,18 +224,18 @@ const said = (p: unknown) =>
 /** posts preview from `channels[]` (APIs since round 11); previewRows reads the older `problems`. */
 export function channelRows(
   list: ChannelPreview[],
-  channels: { id: string; name: string; provider: string }[],
+  channels: { id: string; name: string; provider: string; handle?: string | null }[],
 ) {
   return list.map((c) => {
+    // the workspace's channel has the handle; the preview's own name and provider are the fallback
     const ch =
-      c.name && c.provider
-        ? { name: c.name, provider: c.provider }
-        : channels.find((x) => x.id === c.channelId);
+      channels.find((x) => x.id === c.channelId) ??
+      (c.provider ? { name: c.name ?? "", provider: c.provider } : undefined);
     // the first part after the post: a comment, or a reply on threaded platforms
     const comment = c.parts?.find((p) => p.kind !== "post");
     const first = c.firstComment ?? comment?.text;
     return {
-      channel: ch ? `${ch.provider}:${ch.name}` : c.channelId,
+      channel: ch ? channelLabel(ch) : c.channelId,
       text: trim(c.text ?? c.parts?.[0]?.text ?? "", 60),
       // the first link the channel's text carries, as it goes out
       link: c.links?.[0]?.short ?? c.links?.[0]?.tagged ?? c.links?.[0]?.original ?? "",

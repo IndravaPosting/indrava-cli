@@ -14,8 +14,12 @@ export const USAGE = `indrava <command> [options]
   --version, -v              the CLI's version
   connect <provider>         make a connect link, print it, wait until it is used
                              [--client name] [--expires 7d]
+  channels connect <provider> connect an account: OAuth platforms print the sign-in URL (and
+                             open it, unless --no-open); typed-field platforms list their
+                             fields, then take --field key=value ...; --invite makes a link
+                             for someone else instead [--client name] [--expires 7d]
   channels list|show <id>|rename <id> --name x
-                             list: a header row, then id provider name handle status clientId
+                             list: a header row, then id provider handle name status clientId
                              [--fields a,b,c] any of the channel's fields (also with --json)
   channels defaults <id> --set key=value ...   post settings new posts start with
   channels options <id> <field> [--<other-field> value]   choices of a live field
@@ -69,7 +73,8 @@ export const USAGE = `indrava <command> [options]
   --text, --channel and --media repeat: several --text make a thread, several --channel
   cross-post, --media attaches files to the first part.
   --channel     an id, a channel set's name, @handle, a channel name, a platform (instagram),
-                or all; the first that matches wins, in that order. A word that matches several
+                or all; the first that matches wins, in that order. "all" is every publishing
+                channel (partner broadcast channels left out); "all+broadcast" adds them. A word that matches several
                 channels exits 2 listing them. Preview and --wait print what each word became.
                 In --data: "channels": "all" | ["name", ...]; targets[].channelId takes the same.
   --media       a media id or a local file (uploaded once, cached by content). In --data:
@@ -83,6 +88,8 @@ export const USAGE = `indrava <command> [options]
                 "Waiting in the inbox" counts as done with a note; --wait-inbox keeps waiting.
                 --timeout <seconds|10m> (default 600). Exit 0 published, 1 failed, 2 timed out.
   --json        machine-readable output on stdout (errors as JSON on stderr)
+  --yes         publish or schedule to more than 5 channels, or to "all", without asking
+                (it lists them and asks on a terminal; without one, it exits 2 with the list)
   --dry-run     print the request a write would send, send nothing
   --client      a client by name, for any command that takes clientId
   -f <file>     the whole input as JSON from a file (same as --data @file)
@@ -92,7 +99,8 @@ export const USAGE = `indrava <command> [options]
 Exit codes: 0 ok, 1 the API refused or failed, 2 bad usage, 3 not signed in.`;
 
 // dryRun: print the request a write would send instead of sending it
-type Common = { json: boolean; apiUrl?: string; dryRun?: boolean };
+// yes: --yes, skips the confirmation of a publish to many (or "all") channels
+type Common = { json: boolean; apiUrl?: string; dryRun?: boolean; yes?: boolean };
 export type SetupLinks = {
   name: "setup links";
   firstComment: boolean;
@@ -127,6 +135,16 @@ export type Command = Common &
         fields?: string[];
       }
     | { name: "connect"; provider: string; clientName?: string; expiresIn?: number }
+    // channels connect: sign-in URL, typed fields (--field key=value) or, with invite, a link
+    | {
+        name: "channels connect";
+        provider: string;
+        invite: boolean;
+        open: boolean;
+        fields: Record<string, string>;
+        clientName?: string;
+        expiresIn?: number;
+      }
     // cache: a file sent before (same sha256) is not sent again
     | { name: "media upload"; file: string; cache: boolean }
     | { name: "analytics overview"; from: string; to: string }
@@ -409,6 +427,8 @@ const OWN = [
 
 /** Turns argv (without node and the script) into a command, or throws UsageError. */
 export function parse(argv: string[]): Command {
+  // --yes goes with any command (only publishing asks)
+  if (argv.includes("--yes")) return { ...parse(argv.filter((a) => a !== "--yes")), yes: true };
   if (argv.includes("--help") || argv.includes("-h")) {
     const words = argv.slice(
       0,
@@ -417,6 +437,7 @@ export function parse(argv: string[]): Command {
     return { name: "help", topic: words.join(" ") || undefined, json: argv.includes("--json") };
   }
   if (argv[0] === "connect") return connect(argv.slice(1));
+  if (argv[0] === "channels" && argv[1] === "connect") return connect(argv.slice(2), true);
   if (argv[0] === "--version" || argv[0] === "-v")
     return { name: "version", json: argv.includes("--json") };
   // posts list --data ...: the whole input, through the operation the short command shadows
@@ -597,17 +618,48 @@ export function saveBody(
   };
 }
 
-/** connect <provider> [--client name] [--expires 7d] */
-function connect(argv: string[]): Command {
+/** connect <provider> [--client name] [--expires 7d]; channels connect also [--invite] [--field k=v] [--no-open] */
+function connect(argv: string[], channels = false): Command {
   let parsed: ReturnType<typeof parseArgs<{ options: typeof CONNECT; allowPositionals: true }>>;
   try {
-    parsed = parseArgs({ args: argv, allowPositionals: true, options: CONNECT });
+    parsed = parseArgs({
+      args: argv,
+      allowPositionals: true,
+      options: channels ? { ...CONNECT, ...CHANNELS_CONNECT } : CONNECT,
+    });
   } catch (e) {
     throw new UsageError((e as Error).message);
   }
   const { values, positionals } = parsed;
   if (positionals.length !== 1)
-    throw new UsageError("Usage: indrava connect <provider> [--client name] [--expires 7d]");
+    throw new UsageError(
+      channels
+        ? "Usage: indrava channels connect <provider> [--field key=value ...] [--no-open] | --invite [--client name] [--expires 7d]"
+        : "Usage: indrava connect <provider> [--client name] [--expires 7d]",
+    );
+  if (channels) {
+    const v = values as typeof values & { invite?: boolean; field?: string[]; "no-open"?: boolean };
+    if (!v.invite && (values.client || values.expires))
+      throw new UsageError("--client and --expires go with --invite");
+    const fields: Record<string, string> = {};
+    for (const f of v.field ?? []) {
+      const at = f.indexOf("=");
+      if (at < 1) throw new UsageError(`--field is key=value: ${f}`);
+      fields[f.slice(0, at)] = f.slice(at + 1);
+    }
+    return {
+      name: "channels connect",
+      provider: positionals[0] as string,
+      invite: !!v.invite,
+      open: !v["no-open"],
+      fields,
+      json: values.json,
+      ...(values["dry-run"] && { dryRun: true }),
+      ...(values["api-url"] && { apiUrl: values["api-url"] }),
+      ...(values.client && { clientName: values.client }),
+      ...(values.expires && { expiresIn: seconds(values.expires) }),
+    };
+  }
   return {
     name: "connect",
     provider: positionals[0] as string,
@@ -624,6 +676,11 @@ const CONNECT = {
   "api-url": { type: "string" },
   client: { type: "string" },
   expires: { type: "string" },
+} as const;
+const CHANNELS_CONNECT = {
+  invite: { type: "boolean", default: false },
+  field: { type: "string", multiple: true, default: [] },
+  "no-open": { type: "boolean", default: false },
 } as const;
 
 const read = (args: string[]) =>

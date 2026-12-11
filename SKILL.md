@@ -60,7 +60,12 @@ with a note; `--wait-inbox` keeps waiting; `--timeout 600` (seconds) by default.
 
 `--channel` takes `all` or the first match of: an id, a channel set's name, an exact `@handle`,
 an exact channel name, a platform (`instagram`); an ambiguous word exits 2 listing the matches,
-and preview/`--wait` print what each word became. `--print-body` shows the exact JSON sent
+and preview/`--wait` print what each word became. `all` is every publishing channel (partner
+broadcast channels left out); `all+broadcast` adds them. Publishing or scheduling to more than 5
+channels, or to `all`, needs `--yes` when there is no terminal (else exit 2 with the list).
+Connect an account: `indrava channels connect <provider>` (OAuth: prints the sign-in URL, give it
+to the person; typed-field platforms: `--field key=value` per field it lists; `--invite` prints a
+connect link instead). `--print-body` shows the exact JSON sent
 (stderr; with `--dry-run` nothing is sent); `--text-only` previews without the media checks. `--media` takes ids or local
 files (uploaded once, cached by content). In `--data`: `"channels": "all" | [words]`,
 `"media": [files] | { "video", "cover", "captions" }`, `"campaign": "x"` (utm_campaign on

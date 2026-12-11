@@ -25,6 +25,13 @@ const server = createServer(async (req: IncomingMessage, res) => {
         ? { channels: [{ channelId: "c1", text: "B", links: [{ short: "s.io/l/1" }], errors: [] }] }
         : { id: "p1" },
     );
+  else if (req.url === "/api/v1/channels/providers")
+    send(200, [
+      { id: "x", connect: "oauth", connectFields: [], oauthFields: [] },
+      { id: "bluesky", connect: "fields", connectFields: [{ key: "handle", label: "Handle" }] },
+    ]);
+  else if (req.url === "/api/v1/channels/oauth/start")
+    send(200, { url: "https://x.example/auth", connectionId: "cn1" });
   else if (req.url?.startsWith("/api/v1/channels"))
     send(200, [{ id: "c1", name: "Main", provider: "x", handle: "main", status: "active" }]);
   else if (req.url === "/api/v1/sets") send(200, []);
@@ -80,8 +87,8 @@ test("an API refusal exits 1, a missing argument exits 2", async () => {
 test("channels list: a header row; --fields picks the columns", async () => {
   const out = await cli(["channels", "list"]);
   expect(out.stdout.split("\n").slice(0, 2)).toEqual([
-    "id\tprovider\tname\thandle\tstatus\tclientId",
-    "c1\tx\tMain\tmain\tactive\t-",
+    "id\tprovider\thandle\tname\tstatus\tclient",
+    "c1\tx\tmain\tMain\tactive\t-",
   ]);
   const picked = await cli(["channels", "list", "--fields", "id,name", "--json"]);
   expect(JSON.parse(picked.stdout)).toEqual([{ id: "c1", name: "Main" }]);
@@ -127,8 +134,8 @@ test("the short08 example previews with the body as written, channels resolved",
   };
   const out = await cli(["posts", "preview", "--data", JSON.stringify(example)]);
   expect(out.stderr).toBe("");
-  expect(out.stdout).toContain('channel "all" → x:Main (c1)');
-  expect(out.stdout).toContain("x:Main\tB\ts.io/l/1");
+  expect(out.stdout).toContain('channel "all" → x @main (c1)');
+  expect(out.stdout).toContain("x @main\tB\ts.io/l/1");
   const post = seen.find((s) => s.url === "/api/v1/posts" && JSON.parse(s.body).dryRun);
   expect(JSON.parse(post?.body ?? "{}")).toEqual({
     copy: example.copy,
@@ -172,4 +179,30 @@ test("setup links --first-comment applies the API's preset, keeping shortening a
       body: { channels: "all", delayMinutes: 3, shorten: true },
     },
   ]);
+});
+
+test("publishing to all without a terminal or --yes is refused with the list", async () => {
+  const out = await cli(["posts", "publish", "--text", "hi", "--channel", "all"]);
+  expect(out.code).toBe(2);
+  expect(out.stderr).toContain("x @main (c1)");
+  expect(
+    seen.some(
+      (r) =>
+        r.url === "/api/v1/posts" &&
+        r.method === "POST" &&
+        !JSON.parse(r.body).dryRun &&
+        JSON.parse(r.body).action === "now",
+    ),
+  ).toBe(false);
+  const ok = await cli(["posts", "publish", "--text", "hi", "--channel", "all", "--yes"]);
+  expect(ok.stdout.trim()).toBe("p1");
+});
+
+test("channels connect: OAuth prints the URL, typed fields list what is needed", async () => {
+  const oauth = await cli(["channels", "connect", "x", "--no-open"]);
+  expect(oauth.stdout.trim()).toBe("https://x.example/auth");
+  expect(JSON.parse(seen.at(-1)?.body ?? "")).toEqual({ provider: "x", fields: {} });
+  const fields = await cli(["channels", "connect", "bluesky"]);
+  expect(fields.code).toBe(2);
+  expect(fields.stderr).toContain("handle\tHandle");
 });
