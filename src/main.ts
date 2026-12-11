@@ -318,6 +318,18 @@ async function run(
           return follow(apiUrl, id, until, cmd.wait, cmd.json);
         }
       }
+      // the snippets as they are, ready to paste
+      if (cmd.id === "links.domainSetup") {
+        const setup = data as { steps: { title: string; file?: string; snippet: string }[] };
+        return {
+          data,
+          lines: setup.steps.flatMap((s) => [
+            `# ${s.title}${s.file ? ` (${s.file})` : ""}`,
+            s.snippet,
+            "",
+          ]),
+        };
+      }
       return { data: data ?? { ok: true }, lines: rows(data) };
     }
     case "media upload": {

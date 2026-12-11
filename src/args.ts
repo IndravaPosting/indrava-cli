@@ -37,6 +37,7 @@ export const USAGE = `indrava <command> [options]
   webhooks list|get|create|update|delete|test|deliveries   manage webhook endpoints
   webhooks rotate-secret <id>                 a new signing secret (the old one works 24 h)
   webhooks redeliver <id> <delivery-id>       send a delivery again
+  links domain setup <host> [--platform x]    a short-link domain's DNS records or forwarding rules
 
   Every API operation is also a command, named after it: "indrava commands" lists them.
     indrava channels list
@@ -126,6 +127,7 @@ const ALIASES: Record<string, OperationId> = {
   "posts delete": "posts.remove",
   "posts enqueue": "slots.enqueue",
   "posts submit": "approvals.submit",
+  "links domain setup": "links.domainSetup",
   "analytics post": "info.postAnalytics",
   "channels show": "channels.get",
   "channels defaults": "channels.rename",
