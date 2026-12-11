@@ -7,14 +7,23 @@ on:
 jobs:
   test:
     runs-on: ubuntu-latest
-    strategy:
-      matrix:
-        node: [20, 22, 24]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: ${{ matrix.node }}
+          node-version: 24
       - run: npm install
       - run: npm run typecheck
       - run: npm test
+      - run: node scripts/pack.mjs .
+      - run: tar xzf indrava-cli-*.tgz
+      - run: INDRAVA_CLI=$PWD/package/dist/main.js npm test
+  bundle-on-node-20:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - run: node scripts/pack.mjs .
+      - run: tar xzf indrava-cli-*.tgz && node package/dist/main.js --help

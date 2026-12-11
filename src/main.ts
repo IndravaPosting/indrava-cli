@@ -1,10 +1,21 @@
 #!/usr/bin/env node
-import { chmodSync, mkdirSync, openAsBlob, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { openAsBlob, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, join } from "node:path";
 import { createInterface } from "node:readline/promises";
-import { COMMANDS, type Command, parse, USAGE, UsageError } from "./args.ts";
-import { buildRequest } from "@indrava/sdk";
+import {
+  COMMANDS,
+  type Command,
+  helpFor,
+  parse,
+  saveBody,
+  USAGE,
+  UsageError,
+  type Wait,
+} from "#/args.ts";
+import { buildRequest } from "#/operations.ts";
+import { store } from "#/store.ts";
+import { type Post as Watched, watch } from "#/wait.ts";
 
 class ApiError extends Error {
   status: number;
@@ -30,19 +41,9 @@ const dir =
     ? join(process.env.APPDATA ?? homedir(), "indrava")
     : join(process.env.XDG_CONFIG_HOME ?? join(homedir(), ".config"), "indrava");
 const file = join(dir, "cli.json");
-
-function load(): Credential | null {
-  try {
-    return JSON.parse(readFileSync(file, "utf8"));
-  } catch {
-    return null;
-  }
-}
-function save(credential: Credential) {
-  mkdirSync(dir, { recursive: true, mode: 0o700 });
-  writeFileSync(file, JSON.stringify(credential, null, 2), { mode: 0o600 });
-  chmodSync(file, 0o600); // the mode above only applies when the file is new
-}
+const credentials = store(file);
+const load = () => credentials.load<Credential>();
+const save = (credential: Credential) => credentials.save(credential);
 
 async function json<T>(res: Response): Promise<T> {
   const body = (await res.json().catch(() => ({}))) as T & {
@@ -199,19 +200,81 @@ const rows = (data: unknown): string[] =>
       ? ["Done"]
       : [JSON.stringify(data, null, 2)];
 
+/** --dry-run: what would have been sent. */
+function dryRun(apiUrl: string, r: { method: string; path: string; body?: string }) {
+  const data = {
+    dryRun: true,
+    method: r.method,
+    url: `${apiUrl}/api/v1${r.path}`,
+    ...(r.body && { body: JSON.parse(r.body) }),
+  };
+  return {
+    data,
+    lines: [`${data.method} ${data.url}`, ...(r.body ? [JSON.stringify(data.body, null, 2)] : [])],
+  };
+}
+
+/** --client Crossly: the id of the client by that name (any case). */
+async function clientId(apiUrl: string, name: string): Promise<string> {
+  const list = await api<{ id: string; name: string }[]>(apiUrl, "GET", "/clients");
+  const found = list.filter((c) => c.name.toLowerCase() === name.toLowerCase());
+  if (found.length !== 1)
+    throw new UsageError(
+      found.length ? `Several clients are named ${name}` : `No client named ${name}`,
+    );
+  return (found[0] as { id: string }).id;
+}
+
 type Post = { id: string; status: string; scheduledAt: string | null; parts: { text: string }[] };
 
+/** --wait / posts watch: a line per status change, then the outcome and its exit code. */
+async function follow(
+  apiUrl: string,
+  id: string,
+  until: "settled" | "accepted",
+  wait: Wait,
+  asJson: boolean,
+) {
+  const outcome = await watch(
+    () => api<Watched>(apiUrl, "GET", `/posts/${encodeURIComponent(id)}`),
+    { until, ...wait },
+    (c) =>
+      console.log(
+        asJson
+          ? JSON.stringify(c)
+          : [c.channelId ?? `post ${c.postId}`, c.status, c.error ?? c.remoteUrl ?? ""]
+              .join("\t")
+              .trimEnd(),
+      ),
+  );
+  return {
+    data: {
+      id,
+      exitCode: outcome.code,
+      ...(outcome.note && { note: outcome.note }),
+      post: outcome.post,
+    },
+    lines: outcome.note ? [outcome.note] : [],
+    code: outcome.code,
+  };
+}
+
 /** Runs a command; returns the data (for --json) and the lines a person reads. */
-async function run(cmd: Command, apiUrl: string): Promise<{ data: unknown; lines: string[] }> {
+async function run(
+  cmd: Command,
+  apiUrl: string,
+): Promise<{ data: unknown; lines: string[]; code?: number }> {
   switch (cmd.name) {
-    case "help":
-      return { data: { usage: USAGE }, lines: [USAGE] };
+    case "help": {
+      const usage = (cmd.topic && helpFor(cmd.topic)) || USAGE;
+      return { data: { usage }, lines: [usage] };
+    }
     case "login": {
       const data = await login(cmd, apiUrl);
       return { data, lines: [`Signed in to ${apiUrl}`] };
     }
     case "logout":
-      rmSync(file, { force: true });
+      credentials.clear();
       return { data: { ok: true }, lines: ["Signed out"] };
     case "commands": {
       const width = Math.max(...COMMANDS.map((c) => c.command.length));
@@ -223,13 +286,33 @@ async function run(cmd: Command, apiUrl: string): Promise<{ data: unknown; lines
     case "call": {
       // flags win over --data: the file is the base, the command line the change
       const input = { ...(cmd.data === undefined ? {} : readData(cmd.data)), ...cmd.input };
+      if (cmd.clientName) input.clientId = await clientId(apiUrl, cmd.clientName);
+      if (cmd.mergeDefaults) {
+        const current = await api<{ defaults?: object }>(
+          apiUrl,
+          "GET",
+          `/channels/${encodeURIComponent(String(input.id))}`,
+        );
+        input.defaults = { ...current.defaults, ...(input.defaults as object) };
+      }
       let request: ReturnType<typeof buildRequest>;
       try {
         request = buildRequest(cmd.id, input);
       } catch (e) {
         throw new UsageError((e as Error).message);
       }
+      if (cmd.dryRun && request.method !== "GET") return dryRun(apiUrl, request);
       const data = await api<unknown>(apiUrl, request.method, request.path, request.body);
+      const saved = data as { id?: string; dryRun?: boolean } | undefined;
+      if (cmd.wait && !saved?.dryRun) {
+        const id = cmd.id === "posts.retry" ? String(input.id) : saved?.id;
+        if (id) {
+          // a post saved to go out now is followed until it is out; any other until accepted
+          const until = cmd.id === "posts.save" && input.action !== "now" ? "accepted" : "settled";
+          if (cmd.id === "posts.save" && !cmd.json) console.log(id);
+          return follow(apiUrl, id, until, cmd.wait, cmd.json);
+        }
+      }
       return { data: data ?? { ok: true }, lines: rows(data) };
     }
     case "media upload": {
@@ -276,39 +359,95 @@ async function run(cmd: Command, apiUrl: string): Promise<{ data: unknown; lines
         ),
       };
     }
+    case "connect": {
+      const body = {
+        provider: cmd.provider,
+        maxUses: 1,
+        ...(cmd.clientName && { clientId: await clientId(apiUrl, cmd.clientName) }),
+        ...(cmd.expiresIn && { expiresIn: cmd.expiresIn }),
+      };
+      if (cmd.dryRun)
+        return dryRun(apiUrl, {
+          method: "POST",
+          path: "/channels/invites",
+          body: JSON.stringify(body),
+        });
+      const invite = await api<{ id: string; url: string }>(
+        apiUrl,
+        "POST",
+        "/channels/invites",
+        body,
+      );
+      console.error(
+        `Send this link to the account's owner:\n${invite.url}\nWaiting until it is used (Ctrl-C stops waiting; the link keeps working)...`,
+      );
+      for (;;) {
+        await new Promise((r) => setTimeout(r, 3000));
+        const state = await api<{ status: string; channelIds: string[] }>(
+          apiUrl,
+          "GET",
+          `/channels/invites/${invite.id}`,
+        );
+        if (state.status === "pending" && !state.channelIds.length) continue;
+        if (!state.channelIds.length) throw new ApiError(410, `The link ${state.status} unused`);
+        return { data: { ...state, url: invite.url }, lines: state.channelIds };
+      }
+    }
     case "posts save": {
+      const body = saveBody(cmd, readData);
+      if (cmd.dryRun)
+        return dryRun(apiUrl, { method: "POST", path: "/posts", body: JSON.stringify(body) });
       const data = await api<{ id: string }>(
         apiUrl,
         "POST",
         "/posts",
-        {
-          parts: cmd.text.map((text, i) => ({ text, ...(i === 0 && { mediaIds: cmd.media }) })),
-          targets: cmd.channels.map((channelId) => ({ channelId })),
-          action: cmd.action,
-          ...(cmd.at && { scheduledAt: cmd.at }),
-        },
+        body,
         cmd.idempotencyKey ? { "idempotency-key": cmd.idempotencyKey } : {},
       );
-      return { data, lines: [data.id] };
+      if (!cmd.wait) return { data, lines: [data.id] };
+      if (!cmd.json) console.log(data.id);
+      // schedule and create wait until the post is accepted, not until its time comes
+      return follow(
+        apiUrl,
+        data.id,
+        cmd.action === "now" ? "settled" : "accepted",
+        cmd.wait,
+        cmd.json,
+      );
     }
+    case "posts watch":
+      return follow(apiUrl, cmd.id, "settled", cmd.wait, cmd.json);
   }
 }
 
 const wantsJson = process.argv.includes("--json");
+// --api-url, then $INDRAVA_API_URL, then the API logged in to, then the hosted API
+const apiUrlFor = (flag = argValue("--api-url")) =>
+  (flag ?? process.env.INDRAVA_API_URL ?? load()?.apiUrl ?? "https://api.indrava.net").replace(
+    /\/$/,
+    "",
+  );
+function argValue(name: string): string | undefined {
+  const i = process.argv.indexOf(name);
+  return i < 0 ? undefined : process.argv[i + 1];
+}
 try {
   const cmd = parse(process.argv.slice(2));
-  const apiUrl = (
-    cmd.apiUrl ??
-    process.env.INDRAVA_API_URL ??
-    load()?.apiUrl ??
-    "https://api.indrava.net"
-  ).replace(/\/$/, "");
-  const { data, lines } = await run(cmd, apiUrl);
-  console.log(cmd.json ? JSON.stringify(data) : lines.join("\n"));
+  const apiUrl = apiUrlFor(cmd.apiUrl);
+  const { data, lines, code } = await run(cmd, apiUrl);
+  if (cmd.json || lines.length) console.log(cmd.json ? JSON.stringify(data) : lines.join("\n"));
+  if (code) process.exitCode = code;
 } catch (e) {
   const usage = e instanceof UsageError;
   const status = e instanceof ApiError ? e.status : undefined;
-  const message = e instanceof Error ? e.message : String(e);
+  // a network failure says where it tried to go: "fetch failed" alone hides a wrong --api-url
+  const cause = e instanceof TypeError && (e.cause as { code?: string } | undefined)?.code;
+  const message =
+    e instanceof TypeError && e.message === "fetch failed"
+      ? `fetch failed: ${apiUrlFor()}${cause ? ` (${cause})` : ""}`
+      : e instanceof Error
+        ? e.message
+        : String(e);
   console.error(wantsJson ? JSON.stringify({ error: message, status }) : `indrava: ${message}`);
   if (usage && !wantsJson) console.error("\nRun `indrava help` for usage.");
   process.exitCode = usage ? 2 : status === 401 ? 3 : 1;

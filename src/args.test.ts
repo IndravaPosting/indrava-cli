@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { parse, UsageError } from "./args.ts";
+import { helpFor, parse, saveBody, UsageError } from "#/args.ts";
 
 const p = (line: string) => parse(line.split(" ").filter(Boolean));
 
@@ -131,4 +131,114 @@ test("webhooks, usage and posts import", () => {
     json: false,
   });
   expect(() => p("posts import")).toThrow(UsageError);
+});
+
+test("short names, -f, --client, --dry-run and connect", () => {
+  expect(p("channels show ch_1")).toMatchObject({ id: "channels.get", input: { id: "ch_1" } });
+  expect(p("channels defaults ch_1 --set forum=f_1 --set nsfw=true")).toMatchObject({
+    id: "channels.rename",
+    input: { id: "ch_1", defaults: { forum: "f_1", nsfw: true } },
+    mergeDefaults: true,
+  });
+  expect(p("channels options ch_1 forum --company biz_1")).toMatchObject({
+    id: "channels.fieldOptionsQuery",
+    input: { channelId: "ch_1", field: "forum", settings: { company: "biz_1" } },
+  });
+  expect(p("clients assign --client Crossly --channels a,b --dry-run")).toMatchObject({
+    id: "clients.assign",
+    input: { channelIds: ["a", "b"], dryRun: true },
+    clientName: "Crossly",
+  });
+  expect(p("posts create -f post.json --dry-run")).toMatchObject({
+    name: "posts save",
+    action: "draft",
+    data: "@post.json",
+    dryRun: true,
+  });
+  expect(p("posts approve p_1")).toMatchObject({
+    id: "approvals.decide",
+    input: { postId: "p_1", decision: "approved" },
+  });
+  expect(p("broadcasts send-test --group g_1 -f m.json")).toMatchObject({
+    id: "broadcasts.sendTest",
+    input: { groupId: "g_1" },
+    data: "@m.json",
+  });
+  expect(p("campaigns results c_1")).toMatchObject({
+    id: "broadcasts.campaigns.history",
+    input: { campaignId: "c_1" },
+  });
+  expect(p("connect whop --client Crossly --expires 7d")).toEqual({
+    name: "connect",
+    provider: "whop",
+    clientName: "Crossly",
+    expiresIn: 604_800,
+    json: false,
+  });
+  expect(() => p("connect")).toThrow(UsageError);
+  expect(() => p("connect x --expires soon")).toThrow(UsageError);
+});
+
+test("posts create|schedule|publish take --data, with the flags over it", () => {
+  const file = {
+    parts: [{ text: "from file" }, { text: "two" }],
+    targets: [{ channelId: "f" }],
+    tagIds: ["t"],
+    action: "draft",
+  };
+  const body = (line: string) => saveBody(p(line) as never, () => structuredClone(file));
+  expect(p("posts schedule --data @post.json")).toMatchObject({
+    name: "posts save",
+    action: "schedule",
+    data: "@post.json",
+  });
+  expect(p("posts publish --data -")).toMatchObject({ action: "now", data: "-" });
+  expect(body("posts publish --data @p.json")).toEqual({ ...file, action: "now" });
+  expect(
+    body("posts schedule -f p.json --channel c1 --media m1 --at 2027-01-01T00:00:00Z"),
+  ).toEqual({
+    parts: [{ text: "from file", mediaIds: ["m1"] }, { text: "two" }],
+    targets: [{ channelId: "c1" }],
+    tagIds: ["t"],
+    action: "schedule",
+    scheduledAt: "2027-01-01T00:00:00.000Z",
+  });
+  expect(body("posts create --data @p.json --text new").parts).toEqual([{ text: "new" }]);
+  // a command that takes no --data says which one does
+  expect(() => p("posts import a.csv --data x")).toThrow(/bulk import/);
+});
+
+test("--wait, --wait-inbox, --timeout and posts watch", () => {
+  expect(p("posts publish --text hi --channel c --wait --timeout 2m")).toMatchObject({
+    wait: { inbox: false, timeout: 120 },
+  });
+  expect(p("posts retry p1 --wait-inbox")).toMatchObject({
+    id: "posts.retry",
+    wait: { inbox: true, timeout: 600 },
+  });
+  expect(p("posts save --data @p.json --wait")).toMatchObject({
+    id: "posts.save",
+    wait: { timeout: 600 },
+  });
+  expect(p("posts watch p1 --timeout 30")).toEqual({
+    name: "posts watch",
+    id: "p1",
+    wait: { inbox: false, timeout: 30 },
+    json: false,
+  });
+  expect(() => p("posts list --wait")).toThrow(/posts watch/);
+  expect(() => p("posts get p1 --wait")).toThrow(/posts watch/);
+  expect(() => p("posts watch")).toThrow(UsageError);
+});
+
+test("--help after a command shows that command's help", () => {
+  expect(parse(["media", "upload", "--help"])).toMatchObject({
+    name: "help",
+    topic: "media upload",
+  });
+  const help = helpFor("media upload") ?? "";
+  expect(help).toContain("media upload <file>");
+  expect(help).toContain("--api-url");
+  expect(helpFor("no-such-thing")).toBeUndefined();
+  expect(helpFor("analytics post")).toContain("GET /analytics/posts/{id}");
 });

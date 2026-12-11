@@ -1,5 +1,5 @@
 import { parseArgs } from "node:util";
-import { OPERATIONS, type OperationId } from "@indrava/sdk";
+import { OPERATIONS, type OperationId } from "#/operations.ts";
 
 export class UsageError extends Error {}
 
@@ -9,11 +9,24 @@ export const USAGE = `indrava <command> [options]
   login --key                paste an API key instead (or pipe it on stdin)
   logout                     forget the stored credential
   whoami                     the workspace, scopes, plan and timezone of the credential
+  connect <provider>         make a connect link, print it, wait until it is used
+                             [--client name] [--expires 7d]
+  channels list|show <id>|rename <id> --name x
+  channels defaults <id> --set key=value ...   post settings new posts start with
+  channels options <id> <field> [--<other-field> value]   choices of a live field
+  clients list|create --name x|assign --client <name> --channels a,b [--dry-run]
+  posts status <id>|approve <id>
+  broadcasts groups|partners list    broadcasts check --group <id>
+  broadcasts send-test --group <id> -f message.json
+  campaigns list|create -f campaign.json|results <id>
   commands                   every command, one per API operation
   posts list                 [--status draft|scheduled|published|failed ...] [--limit n]
   posts create               save a draft          --text "..." --channel <id>
   posts schedule             publish at a time     --text "..." --channel <id> --at <ISO time>
   posts publish              publish now           --text "..." --channel <id>
+                             all three also take --data <json|@file|-> (or -f file): the
+                             whole body, with --text, --channel, --media and --at over it
+  posts watch <id>           follow a post until every channel is done (see --wait)
   posts submit <id>          send a draft on its way: for approval where the workspace asks
   posts enqueue <id>         schedule a draft at the next free slot of each channel
   posts delete <id>          delete a post
@@ -35,19 +48,42 @@ export const USAGE = `indrava <command> [options]
   --text, --channel and --media repeat: several --text make a thread, several --channel
   cross-post, --media attaches files to the first part.
   --idempotency-key <key>  with posts create/schedule/publish: a retry returns the same post
+  --wait        with posts create|save|schedule|publish|retry: follow the post, a line per
+                channel status. publish/retry/save with action "now": until every channel is
+                published or failed. schedule/create: only until the post is accepted
+                (scheduled, a draft, awaiting approval), not until its time comes.
+                "Waiting in the inbox" counts as done with a note; --wait-inbox keeps waiting.
+                --timeout <seconds|10m> (default 600). Exit 0 published, 1 failed, 2 timed out.
   --json        machine-readable output on stdout (errors as JSON on stderr)
-  --api-url     API to talk to (default: $INDRAVA_API_URL, else the one you logged in to, else
-                https://api.indrava.net)
+  --dry-run     print the request a write would send, send nothing
+  --client      a client by name, for any command that takes clientId
+  -f <file>     the whole input as JSON from a file (same as --data @file)
+  --api-url     API to talk to (default: $INDRAVA_API_URL, else the one you logged in to, else https://api.indrava.net)
   $INDRAVA_API_KEY overrides the stored credential (for CI and agents).
 
 Exit codes: 0 ok, 1 the API refused or failed, 2 bad usage, 3 not signed in.`;
 
-type Common = { json: boolean; apiUrl?: string };
+// dryRun: print the request a write would send instead of sending it
+type Common = { json: boolean; apiUrl?: string; dryRun?: boolean };
 export type Command = Common &
   (
-    | { name: "help" | "logout" | "commands" }
+    | { name: "logout" | "commands" }
+    // topic: the words before --help (`media upload`), empty for the whole usage
+    | { name: "help"; topic?: string }
     // one API operation; `data` is the --data value, still to be read (text, @file or -)
-    | { name: "call"; id: OperationId; input: Record<string, unknown>; data?: string }
+    | {
+        name: "call";
+        id: OperationId;
+        input: Record<string, unknown>;
+        data?: string;
+        // --client: a client's name, turned into `clientId` before the call
+        clientName?: string;
+        // "channels defaults": the --set values join the channel's current defaults
+        mergeDefaults?: boolean;
+        // posts save / posts retry --wait
+        wait?: Wait;
+      }
+    | { name: "connect"; provider: string; clientName?: string; expiresIn?: number }
     | { name: "media upload"; file: string }
     | { name: "analytics overview"; from: string; to: string }
     | {
@@ -60,6 +96,7 @@ export type Command = Common &
         batchKey?: string;
       }
     | { name: "login"; key: boolean }
+    | { name: "posts watch"; id: string; wait: Wait }
     | { name: "posts list"; status: string[]; limit?: number }
     | {
         name: "posts save";
@@ -69,8 +106,17 @@ export type Command = Common &
         media: string[];
         at?: string;
         idempotencyKey?: string;
+        // --data: the body the flags go over
+        data?: string;
+        wait?: Wait;
       }
   );
+/** --wait: how long, and whether a channel waiting in the platform's inbox counts as done. */
+export type Wait = { inbox: boolean; timeout: number };
+/** Operations --wait goes with (besides posts create|schedule|publish). */
+const WAITS = new Set<OperationId>(["posts.save", "posts.retry"]);
+const WAIT_HINT =
+  "--wait, --wait-inbox and --timeout go with posts create|save|schedule|publish|retry; for a post that exists: indrava posts watch <id>";
 
 const ACTIONS = { create: "draft", schedule: "schedule", publish: "now" } as const;
 /** Friendlier names for operations whose own name says less. */
@@ -81,7 +127,38 @@ const ALIASES: Record<string, OperationId> = {
   "posts enqueue": "slots.enqueue",
   "posts submit": "approvals.submit",
   "analytics post": "info.postAnalytics",
+  "channels show": "channels.get",
+  "channels defaults": "channels.rename",
+  "channels options": "channels.fieldOptionsQuery",
+  "clients create": "clients.save",
+  // reached with -f/--data only: with --text it is the command of its own below
+  "posts create": "posts.save",
+  "posts status": "posts.get",
+  "posts approve": "approvals.decide",
+  "broadcasts groups": "broadcasts.groups.list",
+  "broadcasts partners": "broadcasts.partners.list",
+  "broadcasts check": "broadcasts.partners.check",
+  "campaigns list": "broadcasts.campaigns.list",
+  "campaigns create": "broadcasts.campaigns.save",
+  "campaigns results": "broadcasts.campaigns.history",
 };
+/** Input a short name implies. */
+const PRESETS: Record<string, Record<string, unknown>> = {
+  "posts approve": { decision: "approved" },
+};
+/** Operations whose own `dryRun` previews on the server: --dry-run asks them instead. */
+const SERVER_DRY_RUN = new Set<OperationId>(["clients.assign", "bulk.import"]);
+/** Short flag names for input fields. */
+const RENAMED: Record<string, string> = { group: "groupId", channels: "channelIds" };
+
+/** "7d", "12h", "30m", "90s" or plain seconds. */
+export function seconds(text: string): number {
+  const m = /^(\d+)([smhd]?)$/.exec(text.trim());
+  if (!m) throw new UsageError(`Not a duration: ${text} (e.g. 7d, 12h, 30m)`);
+  return (
+    Number(m[1]) * { "": 1, s: 1, m: 60, h: 3600, d: 86_400 }[m[2] as "" | "s" | "m" | "h" | "d"]
+  );
+}
 const kebab = (s: string) => s.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`);
 const camel = (s: string) => s.replace(/-([a-z])/g, (_, c: string) => c.toUpperCase());
 const pathParams = (id: OperationId) =>
@@ -93,6 +170,39 @@ export const COMMANDS = (Object.keys(OPERATIONS) as OperationId[]).map((id) => (
   command: [...id.split(".").map(kebab), ...pathParams(id).map((p) => `<${kebab(p)}>`)].join(" "),
   summary: OPERATIONS[id].summary,
 }));
+
+/**
+ * Help for one command: its lines of the usage (with their continuation lines), the API
+ * operations it names, then the shared options. Undefined when nothing matches.
+ */
+export function helpFor(topic: string): string | undefined {
+  const [head = "", options = ""] = USAGE.split("\n\n  --text, --channel");
+  const lines = head.split("\n");
+  const own: string[] = [];
+  lines.forEach((line, i) => {
+    if (!line.startsWith(`  ${topic}`)) return;
+    own.push(line);
+    for (let j = i + 1; lines[j]?.startsWith("                             "); j++)
+      own.push(lines[j] as string);
+  });
+  // an alias (`analytics post`) shows the operation it stands for
+  const ops = COMMANDS.filter(
+    (c) => c.command === topic || c.command.startsWith(`${topic} `) || c.id === ALIASES[topic],
+  ).map((c) => {
+    const op = OPERATIONS[c.id];
+    const query = op.query.length ? `  [${op.query.map((q) => `--${kebab(q)}`).join(" ")}]` : "";
+    return `  ${c.command}  ${op.method} ${op.path}${query}\n      ${c.summary}`;
+  });
+  if (!own.length && !ops.length) return undefined;
+  return [
+    `indrava ${topic}`,
+    "",
+    ...own,
+    ...(ops.length ? ["", "API operations:", ...ops] : []),
+    "",
+    `  --text, --channel${options}`,
+  ].join("\n");
+}
 
 /** A flag's value as JSON when it reads as JSON (`3`, `true`, `["a"]`), else as the text it is. */
 function value(text: string): unknown {
@@ -113,8 +223,9 @@ function generic(argv: string[]): Command | undefined {
   let id: OperationId | undefined;
   let used = 0;
   // longest name first: "approvals settings get" before "approvals settings"
+  let name = "";
   for (used = Math.min(3, words.length); used > 0 && !id; used--) {
-    const name = words.slice(0, used).join(" ");
+    name = words.slice(0, used).join(" ");
     id = ALIASES[name] ?? COMMANDS.find((c) => c.id.split(".").map(kebab).join(" ") === name)?.id;
     if (id) break;
   }
@@ -122,35 +233,85 @@ function generic(argv: string[]): Command | undefined {
   const op = OPERATIONS[id];
   const params = pathParams(id);
   const given = words.slice(used);
-  const usage = `Usage: indrava ${[...words.slice(0, used), ...params.map((p) => `<${kebab(p)}>`)].join(" ")}`;
-  if (given.length !== params.length) throw new UsageError(usage);
-  const input: Record<string, unknown> = Object.fromEntries(params.map((p, i) => [p, given[i]]));
+  // "channels options <channel-id> <field>": the field is a word too
+  const words2 = id === "channels.fieldOptionsQuery" ? [...params, "field"] : params;
+  const usage = `Usage: indrava ${[...words.slice(0, used), ...words2.map((p) => `<${kebab(p)}>`)].join(" ")}`;
+  if (given.length !== words2.length) throw new UsageError(usage);
+  const input: Record<string, unknown> = {
+    ...PRESETS[name],
+    ...Object.fromEntries(words2.map((p, i) => [p, given[i]])),
+  };
   const common: Common = { json: false };
   let data: string | undefined;
+  let clientName: string | undefined;
+  let wait: Wait | undefined;
   const flags = flagAt < 0 ? [] : argv.slice(flagAt);
   for (let i = 0; i < flags.length; i++) {
     const flag = flags[i] as string;
+    if (flag === "-f") {
+      const file = flags[++i];
+      if (!file) throw new UsageError("-f needs a file");
+      data = `@${file}`;
+      continue;
+    }
     if (!flag.startsWith("--")) throw new UsageError(`Unexpected argument: ${flag}`);
     const [name = "", inline] = flag.slice(2).split(/=(.*)/s, 2);
     if (name === "json") {
       common.json = true;
       continue;
     }
+    if (name === "wait" || name === "wait-inbox") {
+      if (!WAITS.has(id)) throw new UsageError(WAIT_HINT);
+      wait = { timeout: 600, ...wait, inbox: wait?.inbox || name === "wait-inbox" };
+      continue;
+    }
+    if (name === "timeout" && WAITS.has(id)) {
+      const t = inline ?? flags[++i];
+      if (t === undefined) throw new UsageError("--timeout needs a value");
+      wait = { inbox: false, ...wait, timeout: seconds(t) };
+      continue;
+    }
+    if (name === "dry-run") {
+      if (SERVER_DRY_RUN.has(id)) input.dryRun = true;
+      else common.dryRun = true;
+      continue;
+    }
     const next = inline ?? flags[++i];
     if (next === undefined) throw new UsageError(`--${name} needs a value`);
     if (name === "api-url") common.apiUrl = next;
     else if (name === "data") data = next;
-    else {
-      const field = camel(name);
+    else if (name === "client") clientName = next;
+    else if (name === "set" && id === "channels.rename") {
+      const [key, v] = next.split(/=(.*)/s, 2);
+      if (!key || v === undefined) throw new UsageError("--set takes key=value");
+      input.defaults = { ...(input.defaults as object), [key]: value(v) };
+    } else if (id === "channels.fieldOptionsQuery" && name !== "query") {
+      // the form's other values, which a dependent field's options need
+      input.settings = { ...(input.settings as object), [name]: next };
+    } else {
+      const field = RENAMED[name] ?? camel(name);
       const inQuery = (op.query as readonly string[]).includes(field);
       // a GET takes nothing but its query: a typo must not be dropped in silence
       if (op.method === "GET" && !inQuery) throw new UsageError(`Unknown option: --${name}`);
       // the query string is text already; a body field keeps its JSON type
       const v = inQuery ? next : value(next);
-      input[field] = field in input ? [input[field], v].flat() : v;
+      // --channels a,b is a list
+      const list = name === "channels" ? String(v).split(",").filter(Boolean) : undefined;
+      input[field] =
+        list ??
+        (field in input ? [input[field], v].flat() : field.endsWith("Ids") ? [v].flat() : v);
     }
   }
-  return { ...common, name: "call", id, input, ...(data !== undefined && { data }) };
+  return {
+    ...common,
+    name: "call",
+    id,
+    input,
+    ...(data !== undefined && { data }),
+    ...(clientName && { clientName }),
+    ...(name === "channels defaults" && { mergeDefaults: true }),
+    ...(wait && { wait }),
+  };
 }
 
 /** Commands with their own options; every other command is `generic`. */
@@ -159,6 +320,7 @@ const OWN = [
   "posts create",
   "posts schedule",
   "posts publish",
+  "posts watch",
   "posts import",
   "media upload",
   "analytics overview",
@@ -166,9 +328,19 @@ const OWN = [
 
 /** Turns argv (without node and the script) into a command, or throws UsageError. */
 export function parse(argv: string[]): Command {
-  if (argv.includes("--help") || argv.includes("-h"))
-    return { name: "help", json: argv.includes("--json") };
-  if (!OWN.includes(argv.slice(0, 2).join(" "))) {
+  if (argv.includes("--help") || argv.includes("-h")) {
+    const words = argv.slice(
+      0,
+      argv.findIndex((a) => a.startsWith("-")),
+    );
+    return { name: "help", topic: words.join(" ") || undefined, json: argv.includes("--json") };
+  }
+  if (argv[0] === "connect") return connect(argv.slice(1));
+  // posts list --data ...: the whole input, through the operation the short command shadows
+  // (posts create|schedule|publish take --data themselves)
+  const fromFile = argv.includes("-f") || argv.some((a) => a.startsWith("--data"));
+  const own = argv.slice(0, 2).join(" ");
+  if (!OWN.includes(own) || (fromFile && !(argv[0] === "posts" && (argv[1] ?? "") in ACTIONS))) {
     const command = generic(argv);
     if (command) return command;
   }
@@ -177,14 +349,29 @@ export function parse(argv: string[]): Command {
     parsed = read(argv);
   } catch (e) {
     // parseArgs throws on unknown flags and missing values
-    throw new UsageError((e as Error).message);
+    const flag = /'--?([\w-]+)'/.exec((e as Error).message)?.[1];
+    const hint = flag && HINTS[flag];
+    throw new UsageError(`${(e as Error).message}${hint ? `\n${hint}` : ""}`);
   }
   const { values, positionals } = parsed;
   const common: Common = {
     json: values.json,
     ...(values["api-url"] && { apiUrl: values["api-url"] }),
+    ...(values["dry-run"] && { dryRun: true }),
   };
   const [group, verb, arg, ...rest] = positionals;
+  const waits = group === "posts" && ((verb ?? "") in ACTIONS || verb === "watch");
+  if (!waits && (values.wait || values["wait-inbox"] || values.timeout))
+    throw new UsageError(WAIT_HINT);
+  const data = values.data ?? (values.file && `@${values.file}`);
+  if (data && !(group === "posts" && (verb ?? "") in ACTIONS))
+    throw new UsageError(
+      `"${own}" takes no --data${own === "posts import" ? '; "indrava bulk import --data <json>" does' : ""}`,
+    );
+  const wait: Wait | undefined =
+    values.wait || values["wait-inbox"] || values.timeout || verb === "watch"
+      ? { inbox: values["wait-inbox"], timeout: values.timeout ? seconds(values.timeout) : 600 }
+      : undefined;
   const extra = (n: number) => {
     if (positionals.length > n) throw new UsageError(`Unexpected argument: ${positionals[n]}`);
   };
@@ -236,15 +423,22 @@ export function parse(argv: string[]): Command {
       throw new UsageError("--limit must be a whole number from 1 to 500");
     return { ...common, name: "posts list", status: values.status, ...(limit && { limit }) };
   }
+  if (group === "posts" && verb === "watch") {
+    if (!arg || rest.length) throw new UsageError("Usage: indrava posts watch <id>");
+    return { ...common, name: "posts watch", id: arg, wait: wait as Wait };
+  }
   if (group === "posts" && verb && verb in ACTIONS) {
     extra(2);
     const action = ACTIONS[verb as keyof typeof ACTIONS];
-    if (!values.text.length) throw new UsageError("--text is required");
+    // with --data the body may hold the text, channels and time: the API checks them
+    if (!data && !values.text.length) throw new UsageError("--text is required (or --data)");
     // a draft may wait for its channels; anything that publishes needs them now
-    if (action !== "draft" && !values.channel.length) throw new UsageError("--channel is required");
+    if (!data && action !== "draft" && !values.channel.length)
+      throw new UsageError("--channel is required");
     if (action === "schedule") {
-      if (!values.at) throw new UsageError("--at is required, e.g. --at 2027-01-31T09:00:00Z");
-      if (Number.isNaN(Date.parse(values.at)))
+      if (!data && !values.at)
+        throw new UsageError("--at is required, e.g. --at 2027-01-31T09:00:00Z");
+      if (values.at && Number.isNaN(Date.parse(values.at)))
         throw new UsageError(`--at is not a time: ${values.at}`);
     } else if (values.at) throw new UsageError(`--at only goes with "posts schedule"`);
     return {
@@ -256,10 +450,62 @@ export function parse(argv: string[]): Command {
       media: values.media,
       ...(values.at && { at: new Date(values.at).toISOString() }),
       ...(values["idempotency-key"] && { idempotencyKey: values["idempotency-key"] }),
+      ...(data && { data }),
+      ...(wait && { wait }),
     };
   }
   throw new UsageError(`Unknown command: ${positionals.join(" ")}`);
 }
+
+/** posts create|schedule|publish: the --data body, with the flags given over it. */
+export function saveBody(
+  cmd: Command & { name: "posts save" },
+  read: (data: string) => Record<string, unknown>,
+) {
+  const base = cmd.data ? read(cmd.data) : {};
+  let parts: { text: string; mediaIds?: string[] }[] | undefined = cmd.text.length
+    ? cmd.text.map((text) => ({ text }))
+    : (base.parts as { text: string }[] | undefined);
+  // --media attaches to the first part, also to one from --data
+  if (cmd.media.length && parts?.[0])
+    parts = [{ ...parts[0], mediaIds: cmd.media }, ...parts.slice(1)];
+  return {
+    ...base,
+    ...(parts && { parts }),
+    ...(cmd.channels.length && { targets: cmd.channels.map((channelId) => ({ channelId })) }),
+    action: cmd.action,
+    ...(cmd.at && { scheduledAt: cmd.at }),
+  };
+}
+
+/** connect <provider> [--client name] [--expires 7d] */
+function connect(argv: string[]): Command {
+  let parsed: ReturnType<typeof parseArgs<{ options: typeof CONNECT; allowPositionals: true }>>;
+  try {
+    parsed = parseArgs({ args: argv, allowPositionals: true, options: CONNECT });
+  } catch (e) {
+    throw new UsageError((e as Error).message);
+  }
+  const { values, positionals } = parsed;
+  if (positionals.length !== 1)
+    throw new UsageError("Usage: indrava connect <provider> [--client name] [--expires 7d]");
+  return {
+    name: "connect",
+    provider: positionals[0] as string,
+    json: values.json,
+    ...(values["dry-run"] && { dryRun: true }),
+    ...(values["api-url"] && { apiUrl: values["api-url"] }),
+    ...(values.client && { clientName: values.client }),
+    ...(values.expires && { expiresIn: seconds(values.expires) }),
+  };
+}
+const CONNECT = {
+  json: { type: "boolean", default: false },
+  "dry-run": { type: "boolean", default: false },
+  "api-url": { type: "string" },
+  client: { type: "string" },
+  expires: { type: "string" },
+} as const;
 
 const read = (args: string[]) =>
   parseArgs({
@@ -284,5 +530,17 @@ const read = (args: string[]) =>
       timezone: { type: "string" },
       "dry-run": { type: "boolean", default: false },
       "batch-key": { type: "string" },
+      data: { type: "string" },
+      file: { type: "string", short: "f" },
+      wait: { type: "boolean", default: false },
+      "wait-inbox": { type: "boolean", default: false },
+      timeout: { type: "string" },
     },
   });
+/** Where an option a short command refuses is taken. */
+const HINTS: Record<string, string> = {
+  set: "--set goes with: indrava channels defaults <id> --set key=value",
+  client:
+    "--client goes with commands that take clientId, e.g. indrava posts save --client <name> --data @post.json",
+  key: "--key goes with: indrava login --key",
+};

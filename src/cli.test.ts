@@ -4,6 +4,8 @@ import type { AddressInfo } from "node:net";
 import { promisify } from "node:util";
 import { afterAll, beforeAll, expect, test } from "vitest";
 
+// the whole command against a local stand-in for the API; $INDRAVA_CLI runs the packed bundle
+const bin = process.env.INDRAVA_CLI ?? new URL("main.ts", import.meta.url).pathname;
 const run = promisify(execFile);
 const seen: { method?: string; url?: string; auth?: string; body: string }[] = [];
 const server = createServer(async (req: IncomingMessage, res) => {
@@ -25,19 +27,24 @@ beforeAll(async () => {
 });
 afterAll(() => server.close());
 
-const cli = (args: string[], key = "k_test") =>
-  run("node", ["dist/main.js", ...args], { env: { ...process.env, INDRAVA_API_URL: url, INDRAVA_API_KEY: key } }).catch(
-    (e) => e as { stdout: string; stderr: string; code: number },
-  );
+type Out = { stdout: string; stderr: string; code?: number };
+const cli = (args: string[]): Promise<Out> =>
+  run("node", [bin, ...args], {
+    env: { ...process.env, INDRAVA_API_URL: url, INDRAVA_API_KEY: "k_test" },
+  }).catch((e) => e as Out);
 
 test("channels list sends the bearer to the API and prints the rows", async () => {
-  const out = (await cli(["channels", "list", "--json"])) as { stdout: string };
+  const out = await cli(["channels", "list", "--json"]);
   expect(JSON.parse(out.stdout)).toEqual([{ id: "c1", name: "Main" }]);
-  expect(seen.at(-1)).toMatchObject({ method: "GET", url: "/api/v1/channels", auth: "Bearer k_test" });
+  expect(seen.at(-1)).toMatchObject({
+    method: "GET",
+    url: "/api/v1/channels",
+    auth: "Bearer k_test",
+  });
 });
 
 test("posts create saves a draft", async () => {
-  const out = (await cli(["posts", "create", "--text", "hi", "--channel", "c1", "--json"])) as { stdout: string };
+  const out = await cli(["posts", "create", "--text", "hi", "--channel", "c1", "--json"]);
   expect(JSON.parse(out.stdout)).toEqual({ id: "p1" });
   expect(JSON.parse(seen.at(-1)?.body ?? "{}")).toMatchObject({
     action: "draft",
@@ -47,9 +54,8 @@ test("posts create saves a draft", async () => {
 });
 
 test("an API refusal exits 1, a missing argument exits 2", async () => {
-  const refused = (await cli(["usage"])) as { code: number; stderr: string };
+  const refused = await cli(["usage"]);
   expect(refused.code).toBe(1);
   expect(refused.stderr).toContain("bad key");
-  const bad = (await cli(["posts", "get"])) as { code: number };
-  expect(bad.code).toBe(2);
+  expect((await cli(["posts", "get"])).code).toBe(2);
 });

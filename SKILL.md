@@ -10,10 +10,11 @@ description: Schedule, publish and inspect social media posts in an Indrava work
 
 ## Setup
 
-The command needs Node 20 or newer (`npm install -g @indrava/cli`, or `npx @indrava/cli`). Credentials come from the environment (preferred for agents):
+Install with `npm install -g @indrava/cli` (Node 20 or newer), or run `npx @indrava/cli`.
+Credentials come from the environment (preferred for agents):
 
-    export INDRAVA_API_URL=https://api.indrava.net   # the default; set it only for another API
     export INDRAVA_API_KEY=<an API key from the Developers screen>
+    export INDRAVA_API_URL=https://api.indrava.net   # the default; set it for another server
 
 Never print the key, and never write it into a file in the project. Without the variables,
 `indrava login` signs in through the browser (`indrava login --key` reads a key from stdin).
@@ -24,6 +25,7 @@ run it first, and stop if a scope you need is missing.
 
 - Add `--json` to every command and read stdout; errors arrive as JSON on stderr.
 - Exit codes: 0 ok, 1 the API refused or failed, 2 bad usage, 3 not signed in.
+  With `--wait` / `posts watch`: 0 published, 1 failed, 2 timed out.
 - A key without the `posts:publish` scope can only save drafts. Do not try to work around it.
 - Publishing is visible to the public and cannot be undone here. Unless the person asked for
   a post to go out, save a draft (`posts create`) and say so.
@@ -38,11 +40,17 @@ run it first, and stop if a scope you need is missing.
     indrava posts create   --text "..." --channel <id>                  # a draft
     indrava posts schedule --text "..." --channel <id> --at <ISO time>
     indrava posts publish  --text "..." --channel <id>                  # goes out now
+    indrava posts publish  --data @post.json --wait   # whole body from JSON; flags go over it
+    indrava posts watch <id> --json   # a JSON line per channel status until all are done
     indrava posts submit <id>      # send a draft on: for approval where the workspace asks
     indrava posts enqueue <id>     # schedule a draft at the next free slot of each channel
     indrava posts list --status scheduled --limit 20 --json
     indrava posts delete <id>
     indrava analytics overview --from <ISO time> --to <ISO time> --json
+
+`--wait` on `posts create|schedule|publish|save|retry` follows the post (`schedule` and
+`create` only until it is accepted). A channel waiting in the platform's inbox counts as done
+with a note; `--wait-inbox` keeps waiting; `--timeout 600` (seconds) by default.
 
 `--text`, `--channel` and `--media` repeat: several `--text` make a thread, several
 `--channel` cross-post, `--media` attaches files to the first part.
