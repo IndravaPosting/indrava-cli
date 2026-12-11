@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.2.4
+
+- `--channel` takes an id, a platform, an @handle, a channel name, a channel set or `all`; ambiguous words exit 2 with the matches.
+- Local file paths in `--media` and `--data` (`media: {video, cover, captions}`) upload resumably in 16 MB pieces and are cached by content hash; `media upload --cache`.
+- `posts preview`: one row per channel with text, link, first comment and delay, cover and problems.
+- `--wait --json` summary: each target's remoteUrl, first comment URL, TikTok inboxCaption and short links.
+- `campaign` in `--data` fills each channel's UTM campaign.
+- `links domain setup --write <file>`, platform aliases, and `links domain dns <host> --cloudflare-token`.
+
 ## 0.2.3
 
 - `indrava links domain setup <host> [--platform x]` prints the forwarding snippets for a short-link domain (subdomain or a path like example.com/go).

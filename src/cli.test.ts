@@ -14,7 +14,7 @@ const server = createServer(async (req: IncomingMessage, res) => {
   seen.push({ method: req.method, url: req.url, auth: req.headers.authorization, body });
   res.setHeader("content-type", "application/json");
   if (req.url?.startsWith("/api/v1/posts") && req.method === "POST") res.end('{"id":"p1"}');
-  else if (req.url === "/api/v1/channels") res.end('[{"id":"c1","name":"Main"}]');
+  else if (req.url?.startsWith("/api/v1/channels")) res.end('[{"id":"c1","name":"Main"}]');
   else {
     res.statusCode = 403;
     res.end('{"message":"bad key"}');

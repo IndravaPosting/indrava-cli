@@ -1,0 +1,130 @@
+// What the CLI does to a post body before it is sent: channels by name, local files uploaded,
+// and a post-level `campaign` turned into each target's utm_campaign.
+import { createHash } from "node:crypto";
+import { createReadStream, existsSync, statSync } from "node:fs";
+import { UsageError } from "#/args.ts";
+
+export type Channel = { id: string; name: string; provider: string; handle?: string | null };
+export type ChannelSet = { id: string; name: string; channelIds: string[] };
+type Get = <T>(path: string) => Promise<T>;
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const same = (a: string | null | undefined, b: string) =>
+  !!a && a.toLowerCase() === b.toLowerCase();
+const label = (c: Channel) =>
+  `${c.id}  ${c.provider}  ${c.name}${c.handle ? `  @${c.handle}` : ""}`;
+
+/**
+ * The channels one `--channel` word stands for: an id, `all`, a channel set's name (all of
+ * them), or one channel by platform (`instagram`), `@handle` or name. Several channels for a
+ * platform, handle or name is ambiguous: a post must never go to an account nobody meant.
+ */
+export function match(spec: string, channels: Channel[], sets: ChannelSet[]): string[] {
+  if (spec === "all") return channels.map((c) => c.id);
+  const byId = channels.find((c) => c.id === spec);
+  if (byId) return [byId.id];
+  const set = sets.find((s) => same(s.name, spec));
+  if (set) return set.channelIds;
+  const bare = spec.replace(/^@/, "");
+  const found = spec.startsWith("@")
+    ? channels.filter((c) => same(c.handle?.replace(/^@/, ""), bare))
+    : ([
+        channels.filter((c) => c.provider === spec),
+        channels.filter((c) => same(c.name, spec) || same(c.handle?.replace(/^@/, ""), spec)),
+      ].find((l) => l.length) ?? []);
+  if (found.length === 1) return [(found[0] as Channel).id];
+  throw new UsageError(
+    found.length
+      ? `"${spec}" matches ${found.length} channels; name one by id or @handle:\n${found.map(label).join("\n")}`
+      : `No channel matches "${spec}" ("indrava channels list" shows them)`,
+  );
+}
+
+/** Every word to channel ids, with one GET /channels (and /sets) only when a word is not an id. */
+export async function resolveChannels(specs: string[], get: Get): Promise<string[]> {
+  if (specs.every((s) => UUID.test(s))) return specs;
+  const [channels, sets] = await Promise.all([
+    get<Channel[]>("/channels?status=active"),
+    get<ChannelSet[]>("/sets").catch(() => []),
+  ]);
+  return [...new Set(specs.flatMap((s) => match(s, channels, sets)))];
+}
+
+export const sha256 = (file: string) =>
+  new Promise<string>((resolve, reject) => {
+    const hash = createHash("sha256");
+    createReadStream(file)
+      .on("data", (d) => hash.update(d))
+      .on("end", () => resolve(hash.digest("hex")))
+      .on("error", reject);
+  });
+
+const isFile = (v: unknown): v is string =>
+  typeof v === "string" && existsSync(v) && statSync(v).isFile();
+
+type Part = { text?: string; mediaIds?: string[] };
+type Target = { channelId: string; parts?: Part[] | null; settings?: Record<string, unknown> };
+
+/**
+ * `channels` ("all" or words) and every target's `channelId` word become targets with ids;
+ * local paths in `media` (a list, or `{ video, image, cover, captions }`) and in any `mediaIds`
+ * are uploaded (`upload` gives the id); `campaign` fills utm_campaign on each target that names
+ * none. `upload` absent (a dry run): paths stay as written.
+ */
+export async function prepare(
+  body: Record<string, unknown>,
+  get: Get,
+  upload?: (file: string) => Promise<string>,
+): Promise<Record<string, unknown>> {
+  const { channels, media, campaign, ...rest } = body;
+  const out: Record<string, unknown> = { ...rest };
+  const given = (rest.targets as Target[] | undefined) ?? [];
+  const words = [
+    ...given.map((t) => t.channelId),
+    ...(channels === undefined ? [] : [channels].flat().map(String)),
+  ];
+  if (words.length) {
+    const targets: Target[] = [];
+    // a word may stand for several channels: each gets the target's settings and parts
+    for (const t of [...given, ...words.slice(given.length).map((channelId) => ({ channelId }))])
+      for (const channelId of await resolveChannels([t.channelId], get))
+        if (!targets.some((x) => x.channelId === channelId)) targets.push({ ...t, channelId });
+    out.targets = targets;
+  }
+  const id = async (v: unknown) => (isFile(v) && upload ? upload(v) : String(v));
+  const ids = (list: unknown[] = []) => Promise.all(list.map(id));
+  const files =
+    media && typeof media === "object" && !Array.isArray(media)
+      ? (media as Record<string, unknown>)
+      : undefined;
+  const extra = await ids(
+    files ? [files.video, files.image].filter(Boolean) : media === undefined ? [] : [media].flat(),
+  );
+  const parts = async (list?: Part[] | null) =>
+    list && Promise.all(list.map(async (p) => ({ ...p, mediaIds: await ids(p.mediaIds) })));
+  const shared =
+    (await parts(out.parts as Part[] | undefined)) ??
+    (extra.length ? [{ text: "" } as Part] : undefined);
+  if (shared?.[0] && extra.length)
+    shared[0] = { ...shared[0], mediaIds: [...(shared[0].mediaIds ?? []), ...extra] };
+  if (shared) out.parts = shared;
+  if (campaign !== undefined && !out.targets)
+    throw new UsageError('"campaign" needs the channels as "channels" or "targets"');
+  if (out.targets)
+    out.targets = await Promise.all(
+      (out.targets as Target[]).map(async (t) => ({
+        ...t,
+        ...(t.parts && { parts: await parts(t.parts) }),
+        ...(campaign !== undefined && {
+          settings: {
+            ...t.settings,
+            utm: { campaign: String(campaign), ...(t.settings?.utm as object) },
+          },
+        }),
+      })),
+    );
+  if (files?.cover) out.cover = { mediaId: await id(files.cover) };
+  if (files?.captions)
+    out.standard = { ...(out.standard as object), captions: { mediaId: await id(files.captions) } };
+  return out;
+}

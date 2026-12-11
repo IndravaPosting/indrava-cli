@@ -1,0 +1,62 @@
+import { rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { expect, test, vi } from "vitest";
+import { UsageError } from "#/args.ts";
+import { match, prepare } from "#/prepare.ts";
+
+const A = "11111111-1111-1111-1111-111111111111";
+const channels = [
+  { id: "c1", name: "Crossly", provider: "instagram", handle: "crosslycommerce" },
+  { id: "c2", name: "Crossly", provider: "tiktok", handle: "crossly" },
+  { id: "c3", name: "Shop", provider: "x", handle: null },
+];
+const sets = [{ id: "s1", name: "Launch", channelIds: ["c1", "c3"] }];
+
+test("a word names one channel, a set or all; several matches is a usage error", () => {
+  expect(match("instagram", channels, sets)).toEqual(["c1"]);
+  expect(match("@CrosslyCommerce", channels, sets)).toEqual(["c1"]);
+  expect(match("shop", channels, sets)).toEqual(["c3"]);
+  expect(match("launch", channels, sets)).toEqual(["c1", "c3"]);
+  expect(match("all", channels, sets)).toEqual(["c1", "c2", "c3"]);
+  expect(() => match("Crossly", channels, sets)).toThrow(/matches 2 channels[\s\S]*c1[\s\S]*c2/);
+  expect(() => match("nope", channels, sets)).toThrow(UsageError);
+});
+
+test("ids alone need no lookup", async () => {
+  const get = vi.fn();
+  expect(await prepare({ targets: [{ channelId: A }] }, get)).toEqual({
+    targets: [{ channelId: A }],
+  });
+  expect(get).not.toHaveBeenCalled();
+});
+
+test("channels, local media, cover, captions and campaign become the API's body", async () => {
+  const file = join(tmpdir(), `indrava-prepare-${process.pid}.jpg`);
+  writeFileSync(file, "x");
+  const get = vi.fn(async (path: string) => (path === "/sets" ? sets : channels)) as never;
+  const upload = vi.fn(async () => "m_up");
+  const body = await prepare(
+    {
+      parts: [{ text: "hi", mediaIds: ["m_old"] }],
+      channels: ["launch", "tiktok"],
+      targets: [{ channelId: "c1", settings: { utm: { campaign: "own" } } }],
+      media: { video: file, cover: "m_cover", captions: file },
+      campaign: "spring",
+    },
+    get,
+    upload,
+  );
+  expect(body).toEqual({
+    parts: [{ text: "hi", mediaIds: ["m_old", "m_up"] }],
+    targets: [
+      { channelId: "c1", settings: { utm: { campaign: "own" } } },
+      { channelId: "c3", settings: { utm: { campaign: "spring" } } },
+      { channelId: "c2", settings: { utm: { campaign: "spring" } } },
+    ],
+    cover: { mediaId: "m_cover" },
+    standard: { captions: { mediaId: "m_up" } },
+  });
+  expect(upload).toHaveBeenCalledTimes(2);
+  rmSync(file);
+});

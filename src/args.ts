@@ -24,20 +24,27 @@ export const USAGE = `indrava <command> [options]
   posts create               save a draft          --text "..." --channel <id>
   posts schedule             publish at a time     --text "..." --channel <id> --at <ISO time>
   posts publish              publish now           --text "..." --channel <id>
-                             all three also take --data <json|@file|-> (or -f file): the
+  posts preview              what publishing would send, a row per channel: text, link,
+                             first comment, cover, problems (a server dry run) [--table]
+                             all four also take --data <json|@file|-> (or -f file): the
                              whole body, with --text, --channel, --media and --at over it
   posts watch <id>           follow a post until every channel is done (see --wait)
   posts submit <id>          send a draft on its way: for approval where the workspace asks
   posts enqueue <id>         schedule a draft at the next free slot of each channel
   posts delete <id>          delete a post
   media upload <file>        add an image or video; prints the id for --media
+                             [--cache] a file sent before (same content) is not sent again
   posts import <file.csv>    create many posts     [--mode draft|schedule|queue] [--format ISO|...] [--timezone Zone] [--dry-run] [--batch-key k]
   analytics overview         totals for a period   --from <ISO time> --to <ISO time>
   usage                      the plan, what is used of each limit, API requests per day
   webhooks list|get|create|update|delete|test|deliveries   manage webhook endpoints
   webhooks rotate-secret <id>                 a new signing secret (the old one works 24 h)
   webhooks redeliver <id> <delivery-id>       send a delivery again
-  links domain setup <host> [--platform x]    a short-link domain's DNS records or forwarding rules
+  links domain setup <host> [--platform x] [--write file]   a short-link domain's DNS records or
+                             forwarding rules (also "links domains setup"; --platform
+                             cloudflare-worker, next, nginx, ...; --write saves the snippets)
+  links domain dns <host> [--cloudflare-token t]   add the domain's DNS records: through a
+                             Cloudflare API token (then verify), else a Domain Connect link
 
   Every API operation is also a command, named after it: "indrava commands" lists them.
     indrava channels list
@@ -48,6 +55,12 @@ export const USAGE = `indrava <command> [options]
 
   --text, --channel and --media repeat: several --text make a thread, several --channel
   cross-post, --media attaches files to the first part.
+  --channel     an id, a platform (instagram), @handle, a channel name, a channel set's name,
+                or all. A word that matches several channels exits 2 listing them.
+                In --data: "channels": "all" | ["name", ...]; targets[].channelId takes the same.
+  --media       a media id or a local file (uploaded once, cached by content). In --data:
+                "media": ["a.jpg", ...] or { "video", "cover", "captions" } (local paths or ids).
+                "campaign": "spring" in --data sets utm_campaign on every channel's links.
   --idempotency-key <key>  with posts create/schedule/publish: a retry returns the same post
   --wait        with posts create|save|schedule|publish|retry: follow the post, a line per
                 channel status. publish/retry/save with action "now": until every channel is
@@ -83,9 +96,12 @@ export type Command = Common &
         mergeDefaults?: boolean;
         // posts save / posts retry --wait
         wait?: Wait;
+        // links domain setup --write: the snippets go to this file
+        write?: string;
       }
     | { name: "connect"; provider: string; clientName?: string; expiresIn?: number }
-    | { name: "media upload"; file: string }
+    // cache: a file sent before (same sha256) is not sent again
+    | { name: "media upload"; file: string; cache: boolean }
     | { name: "analytics overview"; from: string; to: string }
     | {
         name: "posts import";
@@ -102,6 +118,8 @@ export type Command = Common &
     | {
         name: "posts save";
         action: "draft" | "schedule" | "now";
+        // posts preview: a dry run on the server, a row per channel
+        preview?: boolean;
         text: string[];
         channels: string[];
         media: string[];
@@ -119,7 +137,12 @@ const WAITS = new Set<OperationId>(["posts.save", "posts.retry"]);
 const WAIT_HINT =
   "--wait, --wait-inbox and --timeout go with posts create|save|schedule|publish|retry; for a post that exists: indrava posts watch <id>";
 
-const ACTIONS = { create: "draft", schedule: "schedule", publish: "now" } as const;
+const ACTIONS = {
+  create: "draft",
+  schedule: "schedule",
+  publish: "now",
+  preview: "now",
+} as const;
 /** Friendlier names for operations whose own name says less. */
 const ALIASES: Record<string, OperationId> = {
   whoami: "info.me",
@@ -128,6 +151,10 @@ const ALIASES: Record<string, OperationId> = {
   "posts enqueue": "slots.enqueue",
   "posts submit": "approvals.submit",
   "links domain setup": "links.domainSetup",
+  "links domains setup": "links.domainSetup",
+  // without --cloudflare-token it becomes linkDns.domainConnect
+  "links domain dns": "linkDns.cloudflare",
+  "links domains dns": "linkDns.cloudflare",
   "analytics post": "info.postAnalytics",
   "channels show": "channels.get",
   "channels defaults": "channels.rename",
@@ -151,7 +178,13 @@ const PRESETS: Record<string, Record<string, unknown>> = {
 /** Operations whose own `dryRun` previews on the server: --dry-run asks them instead. */
 const SERVER_DRY_RUN = new Set<OperationId>(["clients.assign", "bulk.import"]);
 /** Short flag names for input fields. */
-const RENAMED: Record<string, string> = { group: "groupId", channels: "channelIds" };
+const RENAMED: Record<string, string> = {
+  group: "groupId",
+  channels: "channelIds",
+  "cloudflare-token": "apiToken",
+};
+/** --platform names people type for links domain setup. */
+const PLATFORMS: Record<string, string> = { "cloudflare-worker": "cloudflare", next: "nextjs" };
 
 /** "7d", "12h", "30m", "90s" or plain seconds. */
 export function seconds(text: string): number {
@@ -247,6 +280,7 @@ function generic(argv: string[]): Command | undefined {
   let data: string | undefined;
   let clientName: string | undefined;
   let wait: Wait | undefined;
+  let write: string | undefined;
   const flags = flagAt < 0 ? [] : argv.slice(flagAt);
   for (let i = 0; i < flags.length; i++) {
     const flag = flags[i] as string;
@@ -280,7 +314,10 @@ function generic(argv: string[]): Command | undefined {
     }
     const next = inline ?? flags[++i];
     if (next === undefined) throw new UsageError(`--${name} needs a value`);
-    if (name === "api-url") common.apiUrl = next;
+    if (name === "write" && id === "links.domainSetup") write = next;
+    else if (name === "platform" && id === "links.domainSetup")
+      input.platform = PLATFORMS[next] ?? next;
+    else if (name === "api-url") common.apiUrl = next;
     else if (name === "data") data = next;
     else if (name === "client") clientName = next;
     else if (name === "set" && id === "channels.rename") {
@@ -304,6 +341,7 @@ function generic(argv: string[]): Command | undefined {
         (field in input ? [input[field], v].flat() : field.endsWith("Ids") ? [v].flat() : v);
     }
   }
+  if (id === "linkDns.cloudflare" && input.apiToken === undefined) id = "linkDns.domainConnect";
   return {
     ...common,
     name: "call",
@@ -313,6 +351,7 @@ function generic(argv: string[]): Command | undefined {
     ...(clientName && { clientName }),
     ...(name === "channels defaults" && { mergeDefaults: true }),
     ...(wait && { wait }),
+    ...(write && { write }),
   };
 }
 
@@ -322,6 +361,7 @@ const OWN = [
   "posts create",
   "posts schedule",
   "posts publish",
+  "posts preview",
   "posts watch",
   "posts import",
   "media upload",
@@ -362,7 +402,8 @@ export function parse(argv: string[]): Command {
     ...(values["dry-run"] && { dryRun: true }),
   };
   const [group, verb, arg, ...rest] = positionals;
-  const waits = group === "posts" && ((verb ?? "") in ACTIONS || verb === "watch");
+  const waits =
+    group === "posts" && (((verb ?? "") in ACTIONS && verb !== "preview") || verb === "watch");
   if (!waits && (values.wait || values["wait-inbox"] || values.timeout))
     throw new UsageError(WAIT_HINT);
   const data = values.data ?? (values.file && `@${values.file}`);
@@ -390,8 +431,8 @@ export function parse(argv: string[]): Command {
     return { ...common, name: "commands" };
   }
   if (group === "media" && verb === "upload") {
-    if (!arg || rest.length) throw new UsageError("Usage: indrava media upload <file>");
-    return { ...common, name: "media upload", file: arg };
+    if (!arg || rest.length) throw new UsageError("Usage: indrava media upload <file> [--cache]");
+    return { ...common, name: "media upload", file: arg, cache: values.cache };
   }
   if (group === "analytics" && verb === "overview") {
     extra(2);
@@ -447,6 +488,7 @@ export function parse(argv: string[]): Command {
       ...common,
       name: "posts save",
       action,
+      ...(verb === "preview" && { preview: true }),
       text: values.text,
       channels: values.channel,
       media: values.media,
@@ -466,7 +508,7 @@ export function saveBody(
 ) {
   const base = cmd.data ? read(cmd.data) : {};
   // a dry run sends nothing, so the file's own action is previewed as written
-  const preview = base.dryRun === true;
+  const preview = base.dryRun === true || !!cmd.preview;
   // never override an action the file asked for: a silent draft looked like a publish (R7-1)
   if (!preview && base.action !== undefined && base.action !== cmd.action) {
     const verb = { draft: "create", schedule: "schedule", now: "publish" }[cmd.action];
@@ -546,6 +588,9 @@ const read = (args: string[]) =>
       data: { type: "string" },
       file: { type: "string", short: "f" },
       wait: { type: "boolean", default: false },
+      // posts preview prints a table anyway; accepted so scripts can say so
+      table: { type: "boolean", default: false },
+      cache: { type: "boolean", default: false },
       "wait-inbox": { type: "boolean", default: false },
       timeout: { type: "string" },
     },

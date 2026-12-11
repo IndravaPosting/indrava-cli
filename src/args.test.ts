@@ -14,7 +14,12 @@ test("commands and their options", () => {
     apiUrl: "https://api.example.com",
   });
   expect(p("commands")).toEqual({ name: "commands", json: false });
-  expect(p("media upload a.png")).toEqual({ name: "media upload", file: "a.png", json: false });
+  expect(p("media upload a.png")).toEqual({
+    name: "media upload",
+    file: "a.png",
+    cache: false,
+    json: false,
+  });
   expect(p("analytics overview --from 2027-01-01 --to 2027-02-01")).toEqual({
     name: "analytics overview",
     from: "2027-01-01T00:00:00.000Z",
@@ -257,4 +262,37 @@ test("--help after a command shows that command's help", () => {
   expect(help).toContain("--api-url");
   expect(helpFor("no-such-thing")).toBeUndefined();
   expect(helpFor("analytics post")).toContain("GET /analytics/posts/{id}");
+});
+
+test("posts preview is a publish dry run on the server; media upload takes --cache", () => {
+  expect(p("posts preview --text hi --channel instagram --table")).toMatchObject({
+    name: "posts save",
+    action: "now",
+    preview: true,
+    channels: ["instagram"],
+  });
+  expect(p("media upload a.mp4 --cache")).toMatchObject({ name: "media upload", cache: true });
+  expect(() => p("posts preview --text hi --channel c1 --wait")).toThrow();
+});
+
+test("links domain setup and dns: aliases, platform names, --write, token or Domain Connect", () => {
+  expect(p("links domains setup acme.com --platform cloudflare-worker --write w.js")).toMatchObject(
+    {
+      name: "call",
+      id: "links.domainSetup",
+      input: { host: "acme.com", platform: "cloudflare" },
+      write: "w.js",
+    },
+  );
+  expect(p("links domain setup acme.com --platform next")).toMatchObject({
+    input: { platform: "nextjs" },
+  });
+  expect(p("links domain dns go.acme.com --cloudflare-token abc")).toMatchObject({
+    id: "linkDns.cloudflare",
+    input: { host: "go.acme.com", apiToken: "abc" },
+  });
+  expect(p("links domains dns go.acme.com")).toMatchObject({
+    id: "linkDns.domainConnect",
+    input: { host: "go.acme.com" },
+  });
 });

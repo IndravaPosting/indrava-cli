@@ -10,6 +10,10 @@ export type Target = {
   provider?: string;
   /** why an unsettled channel waits (a quota, a rate limit) and when it tries again */
   pending?: { reason: string; since?: string; retryAt?: string; resetsAt?: string } | null;
+  /** what each part sent and became: [0] the post, then its first comment or replies */
+  sentParts?: { partIndex: number; kind: string; url: string | null }[];
+  /** a TikTok upload waiting in the inbox: the caption to paste there, links and UTM included */
+  inboxCaption?: string | null;
 };
 export type Post = { id: string; status: string; draftProblem?: unknown; targets: Target[] };
 export type Change = {
@@ -130,4 +134,67 @@ export function timedOut(post: Post, timeout: number): Outcome {
     summary,
     waiting,
   };
+}
+
+type ShortLink = { channelId: string | null; url: string; shortUrl?: string };
+
+/** --wait --json: per target where it went, its first comment, its inbox caption and short links. */
+export function finalSummary(post: Post, links: ShortLink[]) {
+  return post.targets.map((t) => ({
+    channelId: t.channelId,
+    status: t.status,
+    remoteUrl: t.remoteUrl ?? null,
+    firstCommentUrl: t.sentParts?.find((p) => p.partIndex === 1)?.url ?? null,
+    inboxCaption: t.inboxCaption ?? null,
+    shortLinks: links
+      .filter((l) => l.channelId === t.channelId)
+      .map((l) => ({ url: l.url, short: l.shortUrl ?? null })),
+  }));
+}
+
+type Preview = {
+  parts: { kind: string; text: string; delayMinutes?: number }[];
+  cover?: { atMs: number | "auto"; mediaId?: string; url?: string };
+  link?: { url: string };
+  firstComment?: string;
+};
+type Problem = { channelId: string | null; code?: string; severity?: string; preview?: Preview };
+
+const trim = (s: string, n: number) => {
+  const flat = s.replace(/\s+/g, " ").trim();
+  return flat.length > n ? `${flat.slice(0, n - 1)}…` : flat;
+};
+
+/** posts preview: one row per target from a dry run's problems (`preview` entries and the rest). */
+export function previewRows(
+  problems: Problem[],
+  channels: { id: string; name: string; provider: string }[],
+) {
+  // null: a problem of the post as a whole, its own row
+  const ids = [...new Set(problems.map((p) => p.channelId))];
+  return ids.map((id) => {
+    const mine = problems.filter((p) => p.channelId === id);
+    const v = mine.find((p) => p.code === "preview")?.preview;
+    const ch = channels.find((c) => c.id === id);
+    const name = id === null ? "(post)" : ch ? `${ch.provider}:${ch.name}` : id;
+    const comment = v?.parts.find((p) => p.kind === "comment");
+    const first = v?.firstComment ?? comment?.text;
+    const cover =
+      v?.cover &&
+      (v.cover.url ?? v.cover.mediaId ?? `${v.cover.atMs}${v.cover.atMs === "auto" ? "" : " ms"}`);
+    return {
+      channel: name,
+      text: trim(v?.parts[0]?.text ?? "", 60),
+      link: v?.link?.url ?? "",
+      firstComment: first
+        ? `${trim(first, 40)}${comment?.delayMinutes ? ` (+${comment.delayMinutes} min)` : ""}`
+        : "",
+      cover: cover ?? "",
+      // what blocks first, then what is only told
+      problems: mine
+        .filter((p) => p.code && !["preview", "utm_applied"].includes(p.code))
+        .map((p) => (p.severity ? `${p.code} (${p.severity})` : p.code))
+        .join(", "),
+    };
+  });
 }

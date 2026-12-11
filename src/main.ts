@@ -1,7 +1,7 @@
 #!/usr/bin/env node
-import { openAsBlob, readFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { basename, join } from "node:path";
+import { join } from "node:path";
 import { createInterface } from "node:readline/promises";
 import {
   COMMANDS,
@@ -14,8 +14,10 @@ import {
   type Wait,
 } from "#/args.ts";
 import { buildRequest } from "#/operations.ts";
+import { type Channel, prepare, sha256 } from "#/prepare.ts";
 import { store } from "#/store.ts";
-import { type Post as Watched, watch } from "#/wait.ts";
+import { resumableUpload } from "#/upload.ts";
+import { finalSummary, previewRows, type Post as Watched, watch } from "#/wait.ts";
 
 class ApiError extends Error {
   status: number;
@@ -225,6 +227,55 @@ async function clientId(apiUrl: string, name: string): Promise<string> {
   return (found[0] as { id: string }).id;
 }
 
+const mediaCache = join(dir, "media.json");
+/**
+ * Uploads a file through the resumable upload and gives its media id. An unfinished upload of
+ * the same content (sha256, same API) is continued from the server's offset. `cache`: a file
+ * uploaded before is not sent again while its id still answers GET /media/{id}.
+ */
+async function upload(apiUrl: string, file: string, cache: boolean): Promise<string> {
+  const read = (): Record<string, string> => {
+    try {
+      return JSON.parse(readFileSync(mediaCache, "utf8"));
+    } catch {
+      return {};
+    }
+  };
+  const remember = (k: string, v?: string) => {
+    const { [k]: _, ...rest } = read();
+    mkdirSync(dir, { recursive: true, mode: 0o700 });
+    writeFileSync(mediaCache, JSON.stringify(v ? { ...rest, [k]: v } : rest, null, 2), {
+      mode: 0o600,
+    });
+  };
+  const key = `${apiUrl} ${await sha256(file)}`;
+  const known = cache && read()[key];
+  if (known) {
+    const still = await api(apiUrl, "GET", `/media/${encodeURIComponent(known)}`).then(
+      () => true,
+      () => false,
+    );
+    if (still) return known;
+  }
+  const id = await resumableUpload(file, {
+    base: apiUrl,
+    bearer,
+    resume: read()[`upload ${key}`],
+    started: (uploadId) => remember(`upload ${key}`, uploadId),
+  });
+  remember(`upload ${key}`);
+  if (cache) remember(key, id);
+  return id;
+}
+
+/** A post body as the API takes it: channels by name, local files uploaded (unless a dry run). */
+const prepared = (apiUrl: string, body: Record<string, unknown>, dry?: boolean) =>
+  prepare(
+    body,
+    (path) => api(apiUrl, "GET", path),
+    dry ? undefined : (file) => upload(apiUrl, file, true),
+  );
+
 type Post = { id: string; status: string; scheduledAt: string | null; parts: { text: string }[] };
 
 /** --wait / posts watch: a line per status change, then the outcome and its exit code. */
@@ -247,10 +298,21 @@ async function follow(
               .trimEnd(),
       ),
   );
+  const links = await api<Parameters<typeof finalSummary>[1]>(
+    apiUrl,
+    "GET",
+    `/links?postId=${encodeURIComponent(id)}`,
+  ).catch(() => []);
+  const targets = finalSummary(outcome.post, links);
+  // the caption TikTok's inbox does not carry: printed to paste in the app
+  const captions = targets.flatMap((t) =>
+    t.inboxCaption ? [`TikTok inbox caption (${t.channelId}):`, t.inboxCaption, ""] : [],
+  );
   return {
     data: {
       id,
       exitCode: outcome.code,
+      targets,
       ...(outcome.note && { note: outcome.note }),
       ...(outcome.code === 2 && {
         timedOut: true,
@@ -259,7 +321,7 @@ async function follow(
       }),
       post: outcome.post,
     },
-    lines: outcome.note ? [outcome.note] : [],
+    lines: [...captions, ...(outcome.note ? [outcome.note] : [])],
     code: outcome.code,
   };
 }
@@ -290,8 +352,10 @@ async function run(
     }
     case "call": {
       // flags win over --data: the file is the base, the command line the change
-      const input = { ...(cmd.data === undefined ? {} : readData(cmd.data)), ...cmd.input };
+      let input = { ...(cmd.data === undefined ? {} : readData(cmd.data)), ...cmd.input };
       if (cmd.clientName) input.clientId = await clientId(apiUrl, cmd.clientName);
+      if (cmd.id === "posts.save" || cmd.id === "posts.validate")
+        input = await prepared(apiUrl, input, cmd.dryRun);
       if (cmd.mergeDefaults) {
         const current = await api<{ defaults?: object }>(
           apiUrl,
@@ -321,29 +385,22 @@ async function run(
       // the snippets as they are, ready to paste
       if (cmd.id === "links.domainSetup") {
         const setup = data as { steps: { title: string; file?: string; snippet: string }[] };
-        return {
-          data,
-          lines: setup.steps.flatMap((s) => [
-            `# ${s.title}${s.file ? ` (${s.file})` : ""}`,
-            s.snippet,
-            "",
-          ]),
-        };
+        const lines = setup.steps.flatMap((s) => [
+          `# ${s.title}${s.file ? ` (${s.file})` : ""}`,
+          s.snippet,
+          "",
+        ]);
+        if (!cmd.write) return { data, lines };
+        // one step is a file as it is (middleware.js, nginx.conf); several keep their headings
+        const only = setup.steps.length === 1 ? setup.steps[0] : undefined;
+        writeFileSync(cmd.write, only ? `${only.snippet}\n` : lines.join("\n"));
+        return { data, lines: [`Wrote ${cmd.write}`] };
       }
       return { data: data ?? { ok: true }, lines: rows(data) };
     }
     case "media upload": {
-      const body = new FormData();
-      body.set("file", await openAsBlob(cmd.file), basename(cmd.file));
-      // outside /api/v1: the one route that takes a file instead of JSON
-      const data = await json<{ id: string }>(
-        await fetch(`${apiUrl}/media/upload`, {
-          method: "POST",
-          headers: { authorization: `Bearer ${await bearer()}` },
-          body,
-        }),
-      );
-      return { data, lines: [data.id] };
+      const id = await upload(apiUrl, cmd.file, cmd.cache);
+      return { data: { id }, lines: [id] };
     }
     case "posts import": {
       const data = await api<{ rows: unknown[] }>(apiUrl, "POST", "/posts/import", {
@@ -411,7 +468,22 @@ async function run(
       }
     }
     case "posts save": {
-      const body = saveBody(cmd, readData);
+      const body = await prepared(apiUrl, saveBody(cmd, readData), cmd.dryRun);
+      if (cmd.preview) {
+        const [data, channels] = await Promise.all([
+          api<{ problems?: Parameters<typeof previewRows>[0] }>(apiUrl, "POST", "/posts", {
+            ...body,
+            dryRun: true,
+          }),
+          api<Channel[]>(apiUrl, "GET", "/channels"),
+        ]);
+        const table = previewRows(data.problems ?? [], channels);
+        const head = ["channel", "text", "link", "first comment", "cover", "problems"];
+        return {
+          data: { ...data, table },
+          lines: [head, ...table.map(Object.values)].map((r) => r.join("\t")),
+        };
+      }
       if (cmd.dryRun)
         return dryRun(apiUrl, { method: "POST", path: "/posts", body: JSON.stringify(body) });
       const data = await api<{ id: string }>(

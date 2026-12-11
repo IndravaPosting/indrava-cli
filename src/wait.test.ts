@@ -1,5 +1,5 @@
 import { expect, test, vi } from "vitest";
-import { type Post, timedOut, watch } from "#/wait.ts";
+import { finalSummary, type Post, previewRows, timedOut, watch } from "#/wait.ts";
 
 const post = (status: string, ...targets: string[]): Post => ({
   id: "p1",
@@ -83,4 +83,67 @@ test("a line only when status or pending reason changes; timeout sums up what wa
     summary: { published: 1, waiting: 1 },
     waiting: [{ channelId: "c1", provider: "youtube", reason: "quota" }],
   });
+});
+
+test("the final summary and the preview rows", () => {
+  const post = {
+    id: "p1",
+    status: "published",
+    targets: [
+      {
+        id: "t1",
+        channelId: "c1",
+        status: "waiting_in_inbox",
+        remoteUrl: null,
+        inboxCaption: "Hi https://l.ink/a",
+        sentParts: [
+          { partIndex: 0, kind: "post", url: "https://x/1" },
+          { partIndex: 1, kind: "comment", url: "https://x/2" },
+        ],
+      },
+    ],
+  };
+  expect(
+    finalSummary(post, [{ channelId: "c1", url: "https://shop", shortUrl: "https://l.ink/a" }]),
+  ).toEqual([
+    {
+      channelId: "c1",
+      status: "waiting_in_inbox",
+      remoteUrl: null,
+      firstCommentUrl: "https://x/2",
+      inboxCaption: "Hi https://l.ink/a",
+      shortLinks: [{ url: "https://shop", short: "https://l.ink/a" }],
+    },
+  ]);
+  const rows = previewRows(
+    [
+      {
+        channelId: "c1",
+        code: "preview",
+        severity: "info",
+        preview: {
+          parts: [
+            { kind: "post", text: "Hello\nworld" },
+            { kind: "comment", text: "link below", delayMinutes: 2 },
+          ],
+          cover: { atMs: 1500 },
+          link: { url: "https://shop" },
+        },
+      },
+      { channelId: "c1", code: "too_long" },
+      { channelId: null, code: "plan_limit" },
+    ],
+    [{ id: "c1", name: "Crossly", provider: "instagram" }],
+  );
+  expect(rows).toEqual([
+    {
+      channel: "instagram:Crossly",
+      text: "Hello world",
+      link: "https://shop",
+      firstComment: "link below (+2 min)",
+      cover: "1500 ms",
+      problems: "too_long",
+    },
+    { channel: "(post)", text: "", link: "", firstComment: "", cover: "", problems: "plan_limit" },
+  ]);
 });
