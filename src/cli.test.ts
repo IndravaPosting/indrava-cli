@@ -7,6 +7,7 @@ import { afterAll, beforeAll, expect, test } from "vitest";
 // the whole command against a local stand-in for the API; $INDRAVA_CLI runs the packed bundle
 const bin = process.env.INDRAVA_CLI ?? new URL("main.ts", import.meta.url).pathname;
 const run = promisify(execFile);
+let flaky = 0;
 const seen: { method?: string; url?: string; auth?: string; body: string }[] = [];
 const server = createServer(async (req: IncomingMessage, res) => {
   let body = "";
@@ -37,6 +38,8 @@ const server = createServer(async (req: IncomingMessage, res) => {
   else if (req.url === "/api/v1/sets") send(200, []);
   else if (req.url === "/api/v1/links/settings") send(200, { shorten: true, domains: [] });
   else if (req.url === "/api/v1/usage") send(403, { message: "bad key" });
+  else if (req.url === "/api/v1/me" && flaky-- > 0) send(502, { message: "Bad Gateway" });
+  else if (req.url === "/api/v1/me") send(200, { organizationId: "org_1" });
   else if (req.url === "/api/v1/clients")
     send(400, {
       message: "Input validation failed",
@@ -205,4 +208,11 @@ test("channels connect: OAuth prints the URL, typed fields list what is needed",
   const fields = await cli(["channels", "connect", "bluesky"]);
   expect(fields.code).toBe(2);
   expect(fields.stderr).toContain("handle\tHandle");
+});
+
+test("a read that meets a 502 is retried", async () => {
+  flaky = 1;
+  const out = await cli(["whoami", "--json"]);
+  expect(out.code ?? 0).toBe(0);
+  expect(seen.filter((s) => s.url === "/api/v1/me").length).toBeGreaterThanOrEqual(2);
 });

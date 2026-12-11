@@ -184,17 +184,26 @@ async function api<T>(
   body?: unknown,
   headers: Record<string, string> = {},
 ): Promise<T> {
-  const res = await fetch(`${apiUrl}/api/v1${path}`, {
-    method,
-    headers: {
-      authorization: `Bearer ${await bearer()}`,
-      // posts made here are marked as made with the CLI
-      "x-indrava-client": "cli",
-      ...(body ? { "content-type": "application/json" } : {}),
-      ...headers,
-    },
-    ...(body ? { body: typeof body === "string" ? body : JSON.stringify(body) } : {}),
-  });
+  const send = async () =>
+    fetch(`${apiUrl}/api/v1${path}`, {
+      method,
+      headers: {
+        authorization: `Bearer ${await bearer()}`,
+        // posts made here are marked as made with the CLI
+        "x-indrava-client": "cli",
+        ...(body ? { "content-type": "application/json" } : {}),
+        ...headers,
+      },
+      ...(body ? { body: typeof body === "string" ? body : JSON.stringify(body) } : {}),
+    });
+  // a gateway hiccup is retried where sending twice changes nothing: reads, dry runs, validate
+  const text = typeof body === "string" ? body : JSON.stringify(body ?? {});
+  const safe = method === "GET" || /"dryRun":\s*true/.test(text) || path.endsWith("/validate");
+  let res = await send();
+  for (let wait = 500; safe && [502, 503, 504].includes(res.status) && wait <= 4000; wait *= 2) {
+    await new Promise((r) => setTimeout(r, wait));
+    res = await send();
+  }
   return json<T>(res);
 }
 

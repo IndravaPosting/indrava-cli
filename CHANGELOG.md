@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.8
+
+- Reads, dry runs and validate are retried on 502, 503 and 504 (0.5 s, 1 s, 2 s, 4 s); sends that publish are never retried.
+
 ## 0.2.7
 
 - `all` leaves out partner broadcast channels; `all+broadcast` includes them.
