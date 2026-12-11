@@ -60,3 +60,12 @@ test("channels, local media, cover, captions and campaign become the API's body"
   expect(upload).toHaveBeenCalledTimes(2);
   rmSync(file);
 });
+
+test("an exact name wins over a platform id, and the resolution is recorded", async () => {
+  const list = [...channels, { id: "c4", name: "TikTok", provider: "instagram", handle: null }];
+  expect(match("tiktok", list, sets)).toEqual(["c4"]);
+  const resolved = new Map<string, string[]>();
+  const get = vi.fn(async (path: string) => (path === "/sets" ? sets : list)) as never;
+  await prepare({ channels: ["launch"] }, get, undefined, resolved);
+  expect(resolved.get("launch")).toEqual(["instagram:Crossly (c1)", "x:Shop (c3)"]);
+});

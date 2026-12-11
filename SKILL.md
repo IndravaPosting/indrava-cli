@@ -58,6 +58,22 @@ with a note; `--wait-inbox` keeps waiting; `--timeout 600` (seconds) by default.
 `--text`, `--channel` and `--media` repeat: several `--text` make a thread, several
 `--channel` cross-post, `--media` attaches files to the first part.
 
+`--channel` takes `all` or the first match of: an id, a channel set's name, an exact `@handle`,
+an exact channel name, a platform (`instagram`); an ambiguous word exits 2 listing the matches,
+and preview/`--wait` print what each word became. `--print-body` shows the exact JSON sent
+(stderr; with `--dry-run` nothing is sent); `--text-only` previews without the media checks. `--media` takes ids or local
+files (uploaded once, cached by content). In `--data`: `"channels": "all" | [words]`,
+`"media": [files] | { "video", "cover", "captions" }`, `"campaign": "x"` (utm_campaign on
+every channel). `indrava posts preview ...` (same options as publish) prints a row per channel:
+text, link, first comment, cover, problems; nothing is saved. `--wait --json` ends with
+`targets` (remoteUrl, firstCommentUrl, inboxCaption, shortLinks); for a TikTok inbox upload the
+caption to paste is printed.
+
+When something is off, run `indrava doctor` (API address and its source, key, workspace,
+versions, hints). Errors list each validation issue as `path: message`; with `--json` they keep
+`issues` and `data`. `indrava setup links --first-comment --delay 3 --shorten --utm-source
+'{provider}' --utm-medium social` sets link defaults, then previews a sample post.
+
 ## Everything else
 
 `indrava commands` lists every command with a one-line summary. A command is the

@@ -9,9 +9,14 @@ export const USAGE = `indrava <command> [options]
   login --key                paste an API key instead (or pipe it on stdin)
   logout                     forget the stored credential
   whoami                     the workspace, scopes, plan and timezone of the credential
+  doctor                     the API in use and where it came from, the key, the workspace,
+                             CLI and API versions, and what looks wrong
+  --version, -v              the CLI's version
   connect <provider>         make a connect link, print it, wait until it is used
                              [--client name] [--expires 7d]
   channels list|show <id>|rename <id> --name x
+                             list: a header row, then id provider name handle status clientId
+                             [--fields a,b,c] any of the channel's fields (also with --json)
   channels defaults <id> --set key=value ...   post settings new posts start with
   channels options <id> <field> [--<other-field> value]   choices of a live field
   clients list|create --name x|assign --client <name> --channels a,b [--dry-run]
@@ -26,8 +31,11 @@ export const USAGE = `indrava <command> [options]
   posts publish              publish now           --text "..." --channel <id>
   posts preview              what publishing would send, a row per channel: text, link,
                              first comment, cover, problems (a server dry run) [--table]
+                             [--text-only] leave the media out of the checks
                              all four also take --data <json|@file|-> (or -f file): the
                              whole body, with --text, --channel, --media and --at over it
+                             [--print-body] the exact JSON sent to POST /posts, on stderr
+                             (with --dry-run: printed, nothing sent)
   posts watch <id>           follow a post until every channel is done (see --wait)
   posts submit <id>          send a draft on its way: for approval where the workspace asks
   posts enqueue <id>         schedule a draft at the next free slot of each channel
@@ -43,6 +51,11 @@ export const USAGE = `indrava <command> [options]
   links domain setup <host> [--platform x] [--write file]   a short-link domain's DNS records or
                              forwarding rules (also "links domains setup"; --platform
                              cloudflare-worker, next, nginx, ...; --write saves the snippets)
+  setup links                link defaults for every channel (or --channel words), then a
+                             preview of a sample post: [--first-comment] the link goes in
+                             the first comment [--delay 3] minutes after the post;
+                             [--shorten] short links; [--utm-source x] [--utm-medium y]
+                             (platform: each channel's own); [--domain host] a verified domain
   links domain dns <host> [--cloudflare-token t]   add the domain's DNS records: through a
                              Cloudflare API token (then verify), else a Domain Connect link
 
@@ -55,8 +68,9 @@ export const USAGE = `indrava <command> [options]
 
   --text, --channel and --media repeat: several --text make a thread, several --channel
   cross-post, --media attaches files to the first part.
-  --channel     an id, a platform (instagram), @handle, a channel name, a channel set's name,
-                or all. A word that matches several channels exits 2 listing them.
+  --channel     an id, a channel set's name, @handle, a channel name, a platform (instagram),
+                or all; the first that matches wins, in that order. A word that matches several
+                channels exits 2 listing them. Preview and --wait print what each word became.
                 In --data: "channels": "all" | ["name", ...]; targets[].channelId takes the same.
   --media       a media id or a local file (uploaded once, cached by content). In --data:
                 "media": ["a.jpg", ...] or { "video", "cover", "captions" } (local paths or ids).
@@ -79,9 +93,20 @@ Exit codes: 0 ok, 1 the API refused or failed, 2 bad usage, 3 not signed in.`;
 
 // dryRun: print the request a write would send instead of sending it
 type Common = { json: boolean; apiUrl?: string; dryRun?: boolean };
+export type SetupLinks = {
+  name: "setup links";
+  firstComment: boolean;
+  delay?: number;
+  shorten: boolean;
+  utmSource?: string;
+  utmMedium?: string;
+  channels: string[];
+  domain?: string;
+};
 export type Command = Common &
   (
-    | { name: "logout" | "commands" }
+    | { name: "logout" | "commands" | "version" | "doctor" }
+    | SetupLinks
     // topic: the words before --help (`media upload`), empty for the whole usage
     | { name: "help"; topic?: string }
     // one API operation; `data` is the --data value, still to be read (text, @file or -)
@@ -98,6 +123,8 @@ export type Command = Common &
         wait?: Wait;
         // links domain setup --write: the snippets go to this file
         write?: string;
+        // channels list --fields: the columns (and the keys kept with --json)
+        fields?: string[];
       }
     | { name: "connect"; provider: string; clientName?: string; expiresIn?: number }
     // cache: a file sent before (same sha256) is not sent again
@@ -128,6 +155,10 @@ export type Command = Common &
         // --data: the body the flags go over
         data?: string;
         wait?: Wait;
+        // --print-body: the body as sent, on stderr
+        printBody?: boolean;
+        // --text-only: validation leaves the media out
+        textOnly?: boolean;
       }
   );
 /** --wait: how long, and whether a channel waiting in the platform's inbox counts as done. */
@@ -281,6 +312,7 @@ function generic(argv: string[]): Command | undefined {
   let clientName: string | undefined;
   let wait: Wait | undefined;
   let write: string | undefined;
+  let fields: string[] | undefined;
   const flags = flagAt < 0 ? [] : argv.slice(flagAt);
   for (let i = 0; i < flags.length; i++) {
     const flag = flags[i] as string;
@@ -315,6 +347,11 @@ function generic(argv: string[]): Command | undefined {
     const next = inline ?? flags[++i];
     if (next === undefined) throw new UsageError(`--${name} needs a value`);
     if (name === "write" && id === "links.domainSetup") write = next;
+    else if (name === "fields" && id === "channels.list")
+      fields = next
+        .split(",")
+        .map((f) => f.trim())
+        .filter(Boolean);
     else if (name === "platform" && id === "links.domainSetup")
       input.platform = PLATFORMS[next] ?? next;
     else if (name === "api-url") common.apiUrl = next;
@@ -352,6 +389,7 @@ function generic(argv: string[]): Command | undefined {
     ...(name === "channels defaults" && { mergeDefaults: true }),
     ...(wait && { wait }),
     ...(write && { write }),
+    ...(fields && { fields }),
   };
 }
 
@@ -366,6 +404,7 @@ const OWN = [
   "posts import",
   "media upload",
   "analytics overview",
+  "setup links",
 ];
 
 /** Turns argv (without node and the script) into a command, or throws UsageError. */
@@ -378,6 +417,8 @@ export function parse(argv: string[]): Command {
     return { name: "help", topic: words.join(" ") || undefined, json: argv.includes("--json") };
   }
   if (argv[0] === "connect") return connect(argv.slice(1));
+  if (argv[0] === "--version" || argv[0] === "-v")
+    return { name: "version", json: argv.includes("--json") };
   // posts list --data ...: the whole input, through the operation the short command shadows
   // (posts create|schedule|publish take --data themselves)
   const fromFile = argv.includes("-f") || argv.some((a) => a.startsWith("--data"));
@@ -426,9 +467,28 @@ export function parse(argv: string[]): Command {
       ? { ...common, name: "login", key: values.key }
       : { ...common, name: "logout" };
   }
-  if (group === "commands") {
+  if (group === "commands" || group === "doctor") {
     extra(1);
-    return { ...common, name: "commands" };
+    return { ...common, name: group };
+  }
+  if (group === "setup" && verb === "links") {
+    extra(2);
+    const delay = values.delay === undefined ? undefined : Number(values.delay);
+    if (delay !== undefined && !(Number.isInteger(delay) && delay >= 0))
+      throw new UsageError("--delay is whole minutes, e.g. --delay 3");
+    if (delay !== undefined && !values["first-comment"])
+      throw new UsageError("--delay goes with --first-comment");
+    return {
+      ...common,
+      name: "setup links",
+      firstComment: values["first-comment"],
+      shorten: values.shorten,
+      channels: values.channel,
+      ...(delay !== undefined && { delay }),
+      ...(values["utm-source"] && { utmSource: values["utm-source"] }),
+      ...(values["utm-medium"] && { utmMedium: values["utm-medium"] }),
+      ...(values.domain && { domain: values.domain }),
+    };
   }
   if (group === "media" && verb === "upload") {
     if (!arg || rest.length) throw new UsageError("Usage: indrava media upload <file> [--cache]");
@@ -484,6 +544,8 @@ export function parse(argv: string[]): Command {
       if (values.at && Number.isNaN(Date.parse(values.at)))
         throw new UsageError(`--at is not a time: ${values.at}`);
     } else if (values.at) throw new UsageError(`--at only goes with "posts schedule"`);
+    if (values["text-only"] && verb !== "preview" && !values["dry-run"])
+      throw new UsageError("--text-only goes with posts preview or --dry-run");
     return {
       ...common,
       name: "posts save",
@@ -496,6 +558,8 @@ export function parse(argv: string[]): Command {
       ...(values["idempotency-key"] && { idempotencyKey: values["idempotency-key"] }),
       ...(data && { data }),
       ...(wait && { wait }),
+      ...(values["print-body"] && { printBody: true }),
+      ...(values["text-only"] && { textOnly: true }),
     };
   }
   throw new UsageError(`Unknown command: ${positionals.join(" ")}`);
@@ -593,6 +657,14 @@ const read = (args: string[]) =>
       cache: { type: "boolean", default: false },
       "wait-inbox": { type: "boolean", default: false },
       timeout: { type: "string" },
+      "print-body": { type: "boolean", default: false },
+      "text-only": { type: "boolean", default: false },
+      "first-comment": { type: "boolean", default: false },
+      delay: { type: "string" },
+      shorten: { type: "boolean", default: false },
+      "utm-source": { type: "string" },
+      "utm-medium": { type: "string" },
+      domain: { type: "string" },
     },
   });
 /** Where an option a short command refuses is taken. */

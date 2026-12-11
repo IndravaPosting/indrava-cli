@@ -13,12 +13,29 @@ const server = createServer(async (req: IncomingMessage, res) => {
   for await (const chunk of req) body += chunk;
   seen.push({ method: req.method, url: req.url, auth: req.headers.authorization, body });
   res.setHeader("content-type", "application/json");
-  if (req.url?.startsWith("/api/v1/posts") && req.method === "POST") res.end('{"id":"p1"}');
-  else if (req.url?.startsWith("/api/v1/channels")) res.end('[{"id":"c1","name":"Main"}]');
-  else {
-    res.statusCode = 403;
-    res.end('{"message":"bad key"}');
-  }
+  const send = (status: number, body: unknown) => {
+    res.statusCode = status;
+    res.end(JSON.stringify(body));
+  };
+  const sent = body ? JSON.parse(body) : {};
+  if (req.url === "/api/v1/posts" && req.method === "POST")
+    send(
+      200,
+      sent.dryRun
+        ? { channels: [{ channelId: "c1", text: "B", links: [{ short: "s.io/l/1" }], errors: [] }] }
+        : { id: "p1" },
+    );
+  else if (req.url?.startsWith("/api/v1/channels"))
+    send(200, [{ id: "c1", name: "Main", provider: "x", handle: "main", status: "active" }]);
+  else if (req.url === "/api/v1/sets") send(200, []);
+  else if (req.url === "/api/v1/links/settings") send(200, { shorten: true, domains: [] });
+  else if (req.url === "/api/v1/usage") send(403, { message: "bad key" });
+  else if (req.url === "/api/v1/clients")
+    send(400, {
+      message: "Input validation failed",
+      data: { issues: [{ path: ["parts", 0, "text"], message: "required" }] },
+    });
+  else send(404, { message: "No such API path" });
 });
 let url = "";
 beforeAll(async () => {
@@ -28,14 +45,14 @@ beforeAll(async () => {
 afterAll(() => server.close());
 
 type Out = { stdout: string; stderr: string; code?: number };
-const cli = (args: string[]): Promise<Out> =>
+const cli = (args: string[], base = url): Promise<Out> =>
   run("node", [bin, ...args], {
-    env: { ...process.env, INDRAVA_API_URL: url, INDRAVA_API_KEY: "k_test" },
+    env: { ...process.env, INDRAVA_API_URL: base, INDRAVA_API_KEY: "k_test" },
   }).catch((e) => e as Out);
 
 test("channels list sends the bearer to the API and prints the rows", async () => {
   const out = await cli(["channels", "list", "--json"]);
-  expect(JSON.parse(out.stdout)).toEqual([{ id: "c1", name: "Main" }]);
+  expect(JSON.parse(out.stdout)[0]).toMatchObject({ id: "c1", name: "Main" });
   expect(seen.at(-1)).toMatchObject({
     method: "GET",
     url: "/api/v1/channels",
@@ -58,4 +75,101 @@ test("an API refusal exits 1, a missing argument exits 2", async () => {
   expect(refused.code).toBe(1);
   expect(refused.stderr).toContain("bad key");
   expect((await cli(["posts", "get"])).code).toBe(2);
+});
+
+test("channels list: a header row; --fields picks the columns", async () => {
+  const out = await cli(["channels", "list"]);
+  expect(out.stdout.split("\n").slice(0, 2)).toEqual([
+    "id\tprovider\tname\thandle\tstatus\tclientId",
+    "c1\tx\tMain\tmain\tactive\t-",
+  ]);
+  const picked = await cli(["channels", "list", "--fields", "id,name", "--json"]);
+  expect(JSON.parse(picked.stdout)).toEqual([{ id: "c1", name: "Main" }]);
+});
+
+test("an old-style base URL ending in /api/v1 still reaches the API", async () => {
+  const out = await cli(["channels", "list", "--json"], `${url}/api/v1`);
+  expect(out.code ?? 0).toBe(0);
+  expect(seen.at(-1)?.url).toBe("/api/v1/channels");
+});
+
+test("a 404 names the URL; validation issues print as path: message; footer has the version", async () => {
+  const missing = await cli(["links", "list"]);
+  expect(missing.stderr).toContain(`No such API path: ${url}/api/v1/links`);
+  expect(missing.stderr).toMatch(/indrava \d+\.\d+\.\d+ · http/);
+  const invalid = await cli(["clients", "create", "--name", "x"]);
+  expect(invalid.stderr).toContain("  parts.0.text: required");
+  const json = await cli(["clients", "create", "--name", "x", "--json"]);
+  expect(JSON.parse(json.stderr)).toMatchObject({
+    status: 400,
+    issues: [{ path: ["parts", 0, "text"], message: "required" }],
+  });
+});
+
+test("--version prints the version", async () => {
+  expect((await cli(["--version"])).stdout.trim()).toMatch(/^\d+\.\d+\.\d+$/);
+});
+
+test("the short08 example previews with the body as written, channels resolved", async () => {
+  const example = {
+    copy: {
+      headline: "H",
+      body: "B",
+      short: "S",
+      title: "T",
+      tags: ["reseller"],
+      link: "https://crossly.net/",
+      firstComment: "Start free → {link}",
+    },
+    channels: "all",
+    campaign: "short08",
+    standard: { firstCommentDelayMinutes: 3, firstCommentPin: true, links: { shorten: true } },
+  };
+  const out = await cli(["posts", "preview", "--data", JSON.stringify(example)]);
+  expect(out.stderr).toBe("");
+  expect(out.stdout).toContain('channel "all" → x:Main (c1)');
+  expect(out.stdout).toContain("x:Main\tB\ts.io/l/1");
+  const post = seen.find((s) => s.url === "/api/v1/posts" && JSON.parse(s.body).dryRun);
+  expect(JSON.parse(post?.body ?? "{}")).toEqual({
+    copy: example.copy,
+    standard: example.standard,
+    targets: [{ channelId: "c1", settings: { utm: { campaign: "short08" } } }],
+    action: "now",
+    dryRun: true,
+  });
+});
+
+test("--print-body puts the body on stderr; with --dry-run nothing is sent", async () => {
+  const before = seen.length;
+  const out = await cli([
+    "posts",
+    "publish",
+    "--text",
+    "hi",
+    "--channel",
+    "Main",
+    "--print-body",
+    "--dry-run",
+  ]);
+  expect(JSON.parse(out.stderr)).toMatchObject({ targets: [{ channelId: "c1" }], action: "now" });
+  expect(seen.slice(before).some((s) => s.method === "POST")).toBe(false);
+});
+
+test("setup links --first-comment applies the API's preset, keeping shortening as it is", async () => {
+  const out = await cli([
+    "setup",
+    "links",
+    "--first-comment",
+    "--delay",
+    "3",
+    "--dry-run",
+    "--json",
+  ]);
+  expect(JSON.parse(out.stdout).calls).toEqual([
+    {
+      method: "POST",
+      path: "/links/presets/link-in-first-comment/apply",
+      body: { channels: "all", delayMinutes: 3, shorten: true },
+    },
+  ]);
 });

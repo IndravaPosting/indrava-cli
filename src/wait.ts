@@ -198,3 +198,69 @@ export function previewRows(
     };
   });
 }
+
+/** A channel of a dry run's `channels[]`: what it would publish, worked out by the API. */
+export type ChannelPreview = {
+  channelId: string;
+  provider?: string;
+  name?: string;
+  text?: string;
+  title?: string | null;
+  parts?: { kind: string; delayMinutes?: number; text: string }[];
+  links?: { original?: string; tagged?: string; short?: string | null }[];
+  firstComment?: string | null;
+  pin?: { supported?: boolean } | null;
+  warnings?: unknown[];
+  errors?: unknown[];
+};
+const said = (p: unknown) =>
+  typeof p === "string"
+    ? p
+    : String(
+        (p as { code?: string; message?: string }).code ?? (p as { message?: string }).message,
+      );
+
+/** posts preview from `channels[]` (APIs since round 11); previewRows reads the older `problems`. */
+export function channelRows(
+  list: ChannelPreview[],
+  channels: { id: string; name: string; provider: string }[],
+) {
+  return list.map((c) => {
+    const ch =
+      c.name && c.provider
+        ? { name: c.name, provider: c.provider }
+        : channels.find((x) => x.id === c.channelId);
+    // the first part after the post: a comment, or a reply on threaded platforms
+    const comment = c.parts?.find((p) => p.kind !== "post");
+    const first = c.firstComment ?? comment?.text;
+    return {
+      channel: ch ? `${ch.provider}:${ch.name}` : c.channelId,
+      text: trim(c.text ?? c.parts?.[0]?.text ?? "", 60),
+      // the first link the channel's text carries, as it goes out
+      link: c.links?.[0]?.short ?? c.links?.[0]?.tagged ?? c.links?.[0]?.original ?? "",
+      firstComment: first
+        ? `${trim(first, 40)}${comment?.delayMinutes ? ` (+${comment.delayMinutes} min)` : ""}`
+        : "",
+      pin: c.pin ? (c.pin.supported ? "yes" : "not supported") : "",
+      problems: [
+        ...(c.errors ?? []).map((e) => `${said(e)} (error)`),
+        ...(c.warnings ?? []).map((w) => `${said(w)} (warning)`),
+      ].join(", "),
+    };
+  });
+}
+
+type Issue = { path?: (string | number | { key: string | number })[]; message?: string };
+/** An API error's `data` as lines: each validation issue as `path: message`, else `key: value`. */
+export function issueLines(data: unknown): string[] {
+  if (!data || typeof data !== "object") return [];
+  const issues = (data as { issues?: Issue[] }).issues;
+  if (Array.isArray(issues))
+    return issues.map((i) => {
+      const path = (i.path ?? [])
+        .map((p) => (typeof p === "object" ? String(p.key) : String(p)))
+        .join(".");
+      return path ? `${path}: ${i.message ?? "invalid"}` : (i.message ?? "invalid");
+    });
+  return Object.entries(data).map(([k, v]) => `${k}: ${JSON.stringify(v)}`);
+}

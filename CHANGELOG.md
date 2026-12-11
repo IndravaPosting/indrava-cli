@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.2.6
+
+- `indrava doctor`, `--version`/`-v`, version and API address on every error.
+- Validation issues printed as `path: message` (kept whole in `--json`); a 404 shows the full URL.
+- `channels list` with headers, `--fields`, `--json`.
+- Preview and `--wait` print what each `--channel` word resolved to; precedence documented.
+- `--print-body`, `--text-only`, `indrava setup links`.
+- `posts preview` reads the API's per-channel `channels[]` answer.
+
 ## 0.2.5
 
 - Fix: `INDRAVA_API_URL` (or `--api-url`) ending in `/api/v1` works again, as it did up to 0.2.2. 0.2.3 and 0.2.4 are deprecated.

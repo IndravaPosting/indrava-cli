@@ -1,5 +1,5 @@
 import { expect, test, vi } from "vitest";
-import { finalSummary, type Post, previewRows, timedOut, watch } from "#/wait.ts";
+import { channelRows, finalSummary, type Post, previewRows, timedOut, watch } from "#/wait.ts";
 
 const post = (status: string, ...targets: string[]): Post => ({
   id: "p1",
@@ -145,5 +145,37 @@ test("the final summary and the preview rows", () => {
       problems: "too_long",
     },
     { channel: "(post)", text: "", link: "", firstComment: "", cover: "", problems: "plan_limit" },
+  ]);
+});
+
+test("preview rows from channels[]: short link first, comment delay, pin, problems", () => {
+  const rows = channelRows(
+    [
+      {
+        channelId: "c1",
+        text: "Hello",
+        parts: [
+          { kind: "post", text: "Hello" },
+          { kind: "comment", text: "Start free", delayMinutes: 3 },
+        ],
+        links: [
+          { original: "https://a.b/", tagged: "https://a.b/?utm_source=x", short: "s.io/l/1" },
+        ],
+        pin: { supported: false },
+        warnings: [{ code: "pin_unsupported" }],
+        errors: ["too_long"],
+      },
+    ],
+    [{ id: "c1", name: "Main", provider: "x" }],
+  );
+  expect(rows).toEqual([
+    {
+      channel: "x:Main",
+      text: "Hello",
+      link: "s.io/l/1",
+      firstComment: "Start free (+3 min)",
+      pin: "not supported",
+      problems: "too_long (error), pin_unsupported (warning)",
+    },
   ]);
 });

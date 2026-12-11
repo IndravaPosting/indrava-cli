@@ -8,22 +8,37 @@ import {
   type Command,
   helpFor,
   parse,
+  type SetupLinks,
   saveBody,
   USAGE,
   UsageError,
   type Wait,
 } from "#/args.ts";
 import { buildRequest } from "#/operations.ts";
-import { type Channel, prepare, sha256 } from "#/prepare.ts";
+import { type Channel, prepare, type Resolved, resolveChannels, sha256 } from "#/prepare.ts";
 import { store } from "#/store.ts";
 import { resumableUpload } from "#/upload.ts";
-import { finalSummary, previewRows, type Post as Watched, watch } from "#/wait.ts";
+import { VERSION } from "#/version.ts";
+import {
+  type ChannelPreview,
+  channelRows,
+  finalSummary,
+  issueLines,
+  previewRows,
+  type Post as Watched,
+  watch,
+} from "#/wait.ts";
 
 class ApiError extends Error {
   status: number;
-  constructor(status: number, message: string) {
+  // the API's error `data` (validation `issues` and the like) and the address called
+  data?: unknown;
+  url?: string;
+  constructor(status: number, message: string, data?: unknown, url?: string) {
     super(message);
     this.status = status;
+    this.data = data;
+    this.url = url;
   }
 }
 
@@ -52,12 +67,14 @@ async function json<T>(res: Response): Promise<T> {
     message?: string;
     error_description?: string;
     error?: string;
+    data?: unknown;
   };
-  if (!res.ok)
-    throw new ApiError(
-      res.status,
-      body.message ?? body.error_description ?? body.error ?? res.statusText,
-    );
+  if (!res.ok) {
+    const message = body.message ?? body.error_description ?? body.error ?? res.statusText;
+    // a wrong base URL shows up as this 404: say which address was called
+    const where = res.status === 404 && /no such api path/i.test(message) ? `: ${res.url}` : "";
+    throw new ApiError(res.status, `${message}${where}`, body.data, res.url || undefined);
+  }
   return body;
 }
 const form = (fields: Record<string, string>) => ({
@@ -269,12 +286,173 @@ async function upload(apiUrl: string, file: string, cache: boolean): Promise<str
 }
 
 /** A post body as the API takes it: channels by name, local files uploaded (unless a dry run). */
-const prepared = (apiUrl: string, body: Record<string, unknown>, dry?: boolean) =>
+const prepared = (
+  apiUrl: string,
+  body: Record<string, unknown>,
+  dry?: boolean,
+  resolved?: Resolved,
+) =>
   prepare(
     body,
     (path) => api(apiUrl, "GET", path),
     dry ? undefined : (file) => upload(apiUrl, file, true),
+    resolved,
   );
+
+/** What each --channel word became, a line each (stderr for people, `resolved` in --json). */
+const resolvedLines = (resolved: Resolved) =>
+  [...resolved].map(([word, to]) => `channel "${word}" → ${to.join(", ")}`);
+
+/** The answer of POST /posts with dryRun as a table: `channels[]`, else the older `problems`. */
+function previewTable(
+  data: { channels?: ChannelPreview[]; problems?: Parameters<typeof previewRows>[0] },
+  channels: Channel[],
+) {
+  const table = data.channels
+    ? channelRows(data.channels, channels)
+    : previewRows(data.problems ?? [], channels);
+  const head = data.channels
+    ? ["channel", "text", "link", "first comment", "pin", "problems"]
+    : ["channel", "text", "link", "first comment", "cover", "problems"];
+  return { table, lines: [head, ...table.map(Object.values)].map((r) => r.join("\t")) };
+}
+
+/** Where the API address came from, for doctor. */
+const apiSource = (flag?: string) =>
+  flag
+    ? "--api-url"
+    : process.env.INDRAVA_API_URL
+      ? "$INDRAVA_API_URL"
+      : load()?.apiUrl
+        ? "login"
+        : "default";
+
+async function doctor(apiUrl: string, flag?: string) {
+  const env = process.env.INDRAVA_API_URL;
+  const hints: string[] = [];
+  // notes are printed but, unlike hints, do not fail the check
+  const notes: string[] = [];
+  if (!flag && env && /\/api\/v1\/*$/.test(env))
+    notes.push(`INDRAVA_API_URL ends in /api/v1: fine, the CLI drops it (${apiUrl} is enough)`);
+  if (!flag && env && !/^https?:\/\//.test(env))
+    hints.push("INDRAVA_API_URL is not an http(s) address");
+  const health = await fetch(`${apiUrl}/health`).then(
+    (r) => r.ok,
+    () => false,
+  );
+  if (!health) hints.push(`${apiUrl}/health does not answer: is the API address right?`);
+  const spec = (await fetch(`${apiUrl}/api/v1/openapi.json`)
+    .then((r) => (r.ok ? r.json() : undefined))
+    .catch(() => undefined)) as { info?: { version?: string } } | undefined;
+  const me = await api<{ organizationId: string; role?: string; via?: string; plan?: unknown }>(
+    apiUrl,
+    "GET",
+    "/me",
+  ).catch((e: Error) => e);
+  if (me instanceof Error) hints.push(`The credential did not work: ${me.message}`);
+  const data = {
+    cli: VERSION,
+    apiUrl,
+    source: apiSource(flag),
+    health,
+    apiVersion: spec?.info?.version ?? null,
+    key: me instanceof Error ? "invalid" : "valid",
+    workspace: me instanceof Error ? null : me.organizationId,
+    role: me instanceof Error ? null : (me.role ?? null),
+    hints,
+    notes,
+  };
+  return {
+    data,
+    lines: [
+      `CLI        indrava ${VERSION}`,
+      `API        ${apiUrl} (from ${data.source})${health ? "" : " — not answering"}`,
+      `API spec   ${data.apiVersion ?? "unknown"}`,
+      `Credential ${data.key}${me instanceof Error ? "" : ` (${me.via ?? "key"})`}`,
+      `Workspace  ${data.workspace ?? "-"}${data.role ? ` (${data.role})` : ""}`,
+      ...notes.map((n) => `  ${n}`),
+      ...hints.map((h) => `! ${h}`),
+    ],
+    code: hints.length ? 1 : 0,
+  };
+}
+
+/** setup links: the link defaults as batch calls, then a dry run of a sample post. */
+async function setupLinks(cmd: SetupLinks & { dryRun?: boolean }, apiUrl: string) {
+  const resolved: Resolved = new Map();
+  const ids = cmd.channels.length
+    ? await resolveChannels(cmd.channels, (p) => api(apiUrl, "GET", p), resolved)
+    : undefined;
+  const targets = ids ? { channelIds: ids } : "all";
+  const settings =
+    cmd.domain || (cmd.firstComment && !cmd.shorten)
+      ? await api<{ shorten?: boolean; domains?: { host: string; verifiedAt: string | null }[] }>(
+          apiUrl,
+          "GET",
+          "/links/settings",
+        )
+      : {};
+  if (cmd.domain && !settings.domains?.some((d) => d.host === cmd.domain && d.verifiedAt))
+    throw new UsageError(
+      `${cmd.domain} is not a verified short-link domain of this workspace (indrava links domain setup ${cmd.domain})`,
+    );
+  const utm = {
+    ...(cmd.utmSource && { source: cmd.utmSource }),
+    ...(cmd.utmMedium && { medium: cmd.utmMedium }),
+  };
+  const calls: { method: string; path: string; body: unknown }[] = cmd.firstComment
+    ? [
+        {
+          // the API's preset moves {link} into each template's first comment (keeping the rest)
+          method: "POST",
+          path: "/links/presets/link-in-first-comment/apply",
+          body: {
+            channels: targets,
+            delayMinutes: cmd.delay ?? 0,
+            // the preset sets shortening either way: without --shorten it stays as it is
+            shorten: cmd.shorten || !!settings.shorten,
+            ...(cmd.utmSource && { utmSource: cmd.utmSource }),
+            ...(cmd.utmMedium && { utmMedium: cmd.utmMedium }),
+          },
+        },
+      ]
+    : [
+        ...(cmd.shorten
+          ? [{ method: "PATCH", path: "/links/settings", body: { shorten: true } }]
+          : []),
+        ...(cmd.utmSource || cmd.utmMedium
+          ? [{ method: "PUT", path: "/links/channels/utm", body: { targets, utm, mode: "merge" } }]
+          : []),
+      ];
+  if (!calls.length)
+    throw new UsageError(
+      "Nothing to set: give --first-comment, --shorten, --utm-source or --utm-medium",
+    );
+  if (cmd.dryRun) {
+    const lines = calls.flatMap(
+      (c) => dryRun(apiUrl, { ...c, body: JSON.stringify(c.body) }).lines,
+    );
+    return { data: { dryRun: true, calls }, lines: [...resolvedLines(resolved), ...lines] };
+  }
+  const results = [];
+  for (const c of calls) results.push(await api<unknown>(apiUrl, c.method, c.path, c.body));
+  const channels = await api<Channel[]>(apiUrl, "GET", "/channels?status=active");
+  const preview = await api<Parameters<typeof previewTable>[0]>(apiUrl, "POST", "/posts", {
+    action: "now",
+    dryRun: true,
+    copy: { headline: "Sample", body: "A sample post.", link: "https://example.com/" },
+    targets: (ids ?? channels.map((c) => c.id)).map((channelId) => ({ channelId })),
+  });
+  const { table, lines } = previewTable(preview, channels);
+  return {
+    data: { results, preview: { ...preview, table } },
+    lines: [
+      ...resolvedLines(resolved),
+      `Set (${calls.map((c) => `${c.method} ${c.path}`).join(", ")}). A sample post would go out as:`,
+      ...lines,
+    ],
+  };
+}
 
 type Post = { id: string; status: string; scheduledAt: string | null; parts: { text: string }[] };
 
@@ -340,6 +518,12 @@ async function run(
       const data = await login(cmd, apiUrl);
       return { data, lines: [`Signed in to ${apiUrl}`] };
     }
+    case "version":
+      return { data: { version: VERSION }, lines: [VERSION] };
+    case "doctor":
+      return doctor(apiUrl, cmd.apiUrl);
+    case "setup links":
+      return setupLinks(cmd, apiUrl);
     case "logout":
       credentials.clear();
       return { data: { ok: true }, lines: ["Signed out"] };
@@ -395,6 +579,19 @@ async function run(
         const only = setup.steps.length === 1 ? setup.steps[0] : undefined;
         writeFileSync(cmd.write, only ? `${only.snippet}\n` : lines.join("\n"));
         return { data, lines: [`Wrote ${cmd.write}`] };
+      }
+      if (cmd.id === "channels.list") {
+        // a header and the columns a person reads; --fields picks them, also for --json
+        const fields = cmd.fields ?? ["id", "provider", "name", "handle", "status", "clientId"];
+        const list = (data as Record<string, unknown>[]).map((c) =>
+          Object.fromEntries(fields.map((f) => [f, c[f] ?? null])),
+        );
+        return {
+          data: cmd.fields ? list : data,
+          lines: [fields, ...list.map((c) => fields.map((f) => cell(c[f])[0] ?? "-"))].map((r) =>
+            r.join("\t"),
+          ),
+        };
       }
       return { data: data ?? { ok: true }, lines: rows(data) };
     }
@@ -468,20 +665,23 @@ async function run(
       }
     }
     case "posts save": {
-      const body = await prepared(apiUrl, saveBody(cmd, readData), cmd.dryRun);
+      const resolved: Resolved = new Map();
+      const body = await prepared(apiUrl, saveBody(cmd, readData), cmd.dryRun, resolved);
+      if (cmd.textOnly) body.ignore = ["media"];
+      const said = resolvedLines(resolved);
+      if (cmd.printBody) console.error(JSON.stringify(body, null, 2));
       if (cmd.preview) {
         const [data, channels] = await Promise.all([
-          api<{ problems?: Parameters<typeof previewRows>[0] }>(apiUrl, "POST", "/posts", {
+          api<Parameters<typeof previewTable>[0]>(apiUrl, "POST", "/posts", {
             ...body,
             dryRun: true,
           }),
           api<Channel[]>(apiUrl, "GET", "/channels"),
         ]);
-        const table = previewRows(data.problems ?? [], channels);
-        const head = ["channel", "text", "link", "first comment", "cover", "problems"];
+        const { table, lines } = previewTable(data, channels);
         return {
-          data: { ...data, table },
-          lines: [head, ...table.map(Object.values)].map((r) => r.join("\t")),
+          data: { ...data, table, resolved: Object.fromEntries(resolved) },
+          lines: [...said, ...lines],
         };
       }
       if (cmd.dryRun)
@@ -498,6 +698,7 @@ async function run(
         console.error("Saved as a draft (nothing will publish)");
       if (!cmd.wait) return { data, lines: [data.id] };
       if (!cmd.json) console.log(data.id);
+      if (!cmd.json) for (const line of said) console.error(line);
       // schedule and create wait until the post is accepted, not until its time comes
       return follow(
         apiUrl,
@@ -540,7 +741,21 @@ try {
       : e instanceof Error
         ? e.message
         : String(e);
-  console.error(wantsJson ? JSON.stringify({ error: message, status }) : `indrava: ${message}`);
+  const failed = e instanceof ApiError ? e : undefined;
+  const details = issueLines(failed?.data);
+  const data = failed?.data as { issues?: unknown } | undefined;
+  console.error(
+    wantsJson
+      ? JSON.stringify({
+          error: message,
+          status,
+          ...(failed?.url && { url: failed.url }),
+          ...(data?.issues !== undefined && { issues: data.issues }),
+          ...(data !== undefined && { data }),
+        })
+      : [`indrava: ${message}`, ...details.map((d) => `  ${d}`)].join("\n"),
+  );
   if (usage && !wantsJson) console.error("\nRun `indrava help` for usage.");
+  if (!usage && !wantsJson) console.error(`indrava ${VERSION} · ${apiUrlFor()}`);
   process.exitCode = usage ? 2 : status === 401 ? 3 : 1;
 }

@@ -15,9 +15,10 @@ const label = (c: Channel) =>
   `${c.id}  ${c.provider}  ${c.name}${c.handle ? `  @${c.handle}` : ""}`;
 
 /**
- * The channels one `--channel` word stands for: an id, `all`, a channel set's name (all of
- * them), or one channel by platform (`instagram`), `@handle` or name. Several channels for a
- * platform, handle or name is ambiguous: a post must never go to an account nobody meant.
+ * The channels one `--channel` word stands for, first match wins: `all`, a channel id, a
+ * channel set's name (all of them), an exact `@handle`, an exact channel name (or handle
+ * without the @), a platform id (`instagram`). Several channels for one word is ambiguous: a
+ * post must never go to an account nobody meant.
  */
 export function match(spec: string, channels: Channel[], sets: ChannelSet[]): string[] {
   if (spec === "all") return channels.map((c) => c.id);
@@ -29,8 +30,9 @@ export function match(spec: string, channels: Channel[], sets: ChannelSet[]): st
   const found = spec.startsWith("@")
     ? channels.filter((c) => same(c.handle?.replace(/^@/, ""), bare))
     : ([
+        channels.filter((c) => same(c.name, spec)),
+        channels.filter((c) => same(c.handle?.replace(/^@/, ""), spec)),
         channels.filter((c) => c.provider === spec),
-        channels.filter((c) => same(c.name, spec) || same(c.handle?.replace(/^@/, ""), spec)),
       ].find((l) => l.length) ?? []);
   if (found.length === 1) return [(found[0] as Channel).id];
   throw new UsageError(
@@ -40,14 +42,33 @@ export function match(spec: string, channels: Channel[], sets: ChannelSet[]): st
   );
 }
 
+/** What each word stood for, as `provider:name (id)`: printed so a person sees where it goes. */
+export type Resolved = Map<string, string[]>;
+
 /** Every word to channel ids, with one GET /channels (and /sets) only when a word is not an id. */
-export async function resolveChannels(specs: string[], get: Get): Promise<string[]> {
+export async function resolveChannels(
+  specs: string[],
+  get: Get,
+  resolved?: Resolved,
+): Promise<string[]> {
   if (specs.every((s) => UUID.test(s))) return specs;
   const [channels, sets] = await Promise.all([
     get<Channel[]>("/channels?status=active"),
     get<ChannelSet[]>("/sets").catch(() => []),
   ]);
-  return [...new Set(specs.flatMap((s) => match(s, channels, sets)))];
+  return [
+    ...new Set(
+      specs.flatMap((s) => {
+        const ids = match(s, channels, sets);
+        const name = (id: string) => {
+          const c = channels.find((x) => x.id === id);
+          return c ? `${c.provider}:${c.name} (${id})` : id;
+        };
+        resolved?.set(s, ids.map(name));
+        return ids;
+      }),
+    ),
+  ];
 }
 
 export const sha256 = (file: string) =>
@@ -75,6 +96,7 @@ export async function prepare(
   body: Record<string, unknown>,
   get: Get,
   upload?: (file: string) => Promise<string>,
+  resolved?: Resolved,
 ): Promise<Record<string, unknown>> {
   const { channels, media, campaign, ...rest } = body;
   const out: Record<string, unknown> = { ...rest };
@@ -87,7 +109,7 @@ export async function prepare(
     const targets: Target[] = [];
     // a word may stand for several channels: each gets the target's settings and parts
     for (const t of [...given, ...words.slice(given.length).map((channelId) => ({ channelId }))])
-      for (const channelId of await resolveChannels([t.channelId], get))
+      for (const channelId of await resolveChannels([t.channelId], get, resolved))
         if (!targets.some((x) => x.channelId === channelId)) targets.push({ ...t, channelId });
     out.targets = targets;
   }
