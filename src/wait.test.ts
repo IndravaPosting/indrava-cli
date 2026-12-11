@@ -1,5 +1,5 @@
 import { expect, test, vi } from "vitest";
-import { type Post, watch } from "#/wait.ts";
+import { type Post, timedOut, watch } from "#/wait.ts";
 
 const post = (status: string, ...targets: string[]): Post => ({
   id: "p1",
@@ -58,4 +58,29 @@ test("2 on timeout; accepted stops once the post is scheduled", async () => {
   const get = answers(post("media_pending", "pending"), post("scheduled", "pending"));
   expect((await run(get, { until: "accepted" })).code).toBe(0);
   expect(get).toHaveBeenCalledTimes(2);
+});
+
+test("a line only when status or pending reason changes; timeout sums up what waits", async () => {
+  const p = (reason?: string): Post => ({
+    id: "p1",
+    status: "publishing",
+    targets: [
+      { id: "t0", channelId: "c0", status: "published" },
+      {
+        id: "t1",
+        channelId: "c1",
+        provider: "youtube",
+        status: "pending",
+        ...(reason && { pending: { reason, retryAt: "2027-01-01T08:00:00Z" } }),
+      },
+    ],
+  });
+  const r = await run(answers(p(), p(), p("quota"), p("quota")), { timeout: 0.05 });
+  expect(r.lines).toEqual(["post publishing", "c0 published", "c1 pending", "c1 pending"]);
+  expect(r.code).toBe(2);
+  expect(timedOut(p("quota"), 840)).toMatchObject({
+    note: "Timed out after 840 s: 1 published, 1 waiting (youtube: quota, retry 08:00Z)",
+    summary: { published: 1, waiting: 1 },
+    waiting: [{ channelId: "c1", provider: "youtube", reason: "quota" }],
+  });
 });

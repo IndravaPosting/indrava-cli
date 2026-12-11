@@ -184,7 +184,6 @@ test("posts create|schedule|publish take --data, with the flags over it", () => 
     parts: [{ text: "from file" }, { text: "two" }],
     targets: [{ channelId: "f" }],
     tagIds: ["t"],
-    action: "draft",
   };
   const body = (line: string) => saveBody(p(line) as never, () => structuredClone(file));
   expect(p("posts schedule --data @post.json")).toMatchObject({
@@ -204,6 +203,15 @@ test("posts create|schedule|publish take --data, with the flags over it", () => 
     scheduledAt: "2027-01-01T00:00:00.000Z",
   });
   expect(body("posts create --data @p.json --text new").parts).toEqual([{ text: "new" }]);
+  // an action in the file must match the command, never be overridden
+  const withAction = (action: string, line: string) =>
+    saveBody(p(line) as never, () => ({ ...file, action }));
+  expect(withAction("now", "posts publish --data @p.json").action).toBe("now");
+  expect(() => withAction("now", "posts create --data @p.json")).toThrow(
+    'action "now" in --data conflicts with `posts create` (draft); use `posts publish`',
+  );
+  expect(() => withAction("draft", "posts schedule --data @p.json")).toThrow(/use `posts create`/);
+  expect(() => withAction("queue", "posts publish --data @p.json")).toThrow(/use `posts save`/);
   // a command that takes no --data says which one does
   expect(() => p("posts import a.csv --data x")).toThrow(/bulk import/);
 });

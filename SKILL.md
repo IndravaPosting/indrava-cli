@@ -25,7 +25,10 @@ run it first, and stop if a scope you need is missing.
 
 - Add `--json` to every command and read stdout; errors arrive as JSON on stderr.
 - Exit codes: 0 ok, 1 the API refused or failed, 2 bad usage, 3 not signed in.
-  With `--wait` / `posts watch`: 0 published, 1 failed, 2 timed out.
+  With `--wait` / `posts watch`: 0 published, 1 failed, 2 timed out (the last line, or the
+  JSON's `summary` and `waiting`, says what still waits and why).
+- An `action` in `--data` must match the command (`create` draft, `schedule`, `publish` now,
+  anything else `posts save`); a mismatch exits 2 and names the right command.
 - A key without the `posts:publish` scope can only save drafts. Do not try to work around it.
 - Publishing is visible to the public and cannot be undone here. Unless the person asked for
   a post to go out, save a draft (`posts create`) and say so.

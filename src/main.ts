@@ -242,7 +242,7 @@ async function follow(
       console.log(
         asJson
           ? JSON.stringify(c)
-          : [c.channelId ?? `post ${c.postId}`, c.status, c.error ?? c.remoteUrl ?? ""]
+          : [c.channelId ?? `post ${c.postId}`, c.status, c.error ?? c.remoteUrl ?? c.reason ?? ""]
               .join("\t")
               .trimEnd(),
       ),
@@ -252,6 +252,11 @@ async function follow(
       id,
       exitCode: outcome.code,
       ...(outcome.note && { note: outcome.note }),
+      ...(outcome.code === 2 && {
+        timedOut: true,
+        summary: outcome.summary,
+        waiting: outcome.waiting,
+      }),
       post: outcome.post,
     },
     lines: outcome.note ? [outcome.note] : [],
@@ -404,6 +409,9 @@ async function run(
         body,
         cmd.idempotencyKey ? { "idempotency-key": cmd.idempotencyKey } : {},
       );
+      // stderr: stdout stays the id alone for scripts
+      if (cmd.action === "draft" && !cmd.json)
+        console.error("Saved as a draft (nothing will publish)");
       if (!cmd.wait) return { data, lines: [data.id] };
       if (!cmd.json) console.log(data.id);
       // schedule and create wait until the post is accepted, not until its time comes

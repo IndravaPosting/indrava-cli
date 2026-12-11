@@ -463,6 +463,15 @@ export function saveBody(
   read: (data: string) => Record<string, unknown>,
 ) {
   const base = cmd.data ? read(cmd.data) : {};
+  // never override an action the file asked for: a silent draft looked like a publish (R7-1)
+  if (base.action !== undefined && base.action !== cmd.action) {
+    const verb = { draft: "create", schedule: "schedule", now: "publish" }[cmd.action];
+    const right =
+      { now: "publish", schedule: "schedule", draft: "create" }[String(base.action)] ?? "save";
+    throw new UsageError(
+      `action "${base.action}" in --data conflicts with \`posts ${verb}\` (${cmd.action}); use \`posts ${right}\``,
+    );
+  }
   let parts: { text: string; mediaIds?: string[] }[] | undefined = cmd.text.length
     ? cmd.text.map((text) => ({ text }))
     : (base.parts as { text: string }[] | undefined);

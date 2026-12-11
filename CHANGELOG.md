@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.2.1
+
+- `posts create|schedule|publish --data`: an `action` in the file that differs from the
+  command exits 2 and names the command to use (`now` publish, `schedule` schedule, `draft`
+  create, anything else `posts save`); it was silently overridden. `posts create` says on
+  stderr that it saved a draft (nothing will publish).
+- `--wait` / `posts watch`: a line only when a channel's status or pending reason changes; on
+  timeout a summary line, e.g. `Timed out after 840 s: 7 published, 1 waiting (youtube: quota,
+  retry 08:00Z)`; with `--json` the final object has `timedOut`, `summary` and `waiting`.
+
 ## 0.2.0
 
 - Merged into the official CLI (the Indrava monorepo's `apps/cli`, which this repository now

@@ -13,6 +13,7 @@ export INDRAVA_API_KEY=<a key from the Developers screen>   # or: indrava login
 indrava whoami --json                                   # workspace, scopes, plan
 indrava posts create --text "Hello" --channel <id>      # a draft
 indrava posts publish --data @post.json --wait          # the body from a file; exit 0 once out
+                                                        # (an "action" in the file must match the command)
 indrava posts watch <id>                                # a line per channel status until done
 indrava posts import posts.csv --dry-run                # check a CSV before creating anything
 indrava usage                                           # plan limits and API requests per day
