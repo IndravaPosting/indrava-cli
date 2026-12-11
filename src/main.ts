@@ -514,11 +514,11 @@ async function run(
 
 const wantsJson = process.argv.includes("--json");
 // --api-url, then $INDRAVA_API_URL, then the API logged in to, then the hosted API
+// a base given with /api/v1 (the form used up to 0.2.2) is the same API: the CLI adds it itself
 const apiUrlFor = (flag = argValue("--api-url")) =>
-  (flag ?? process.env.INDRAVA_API_URL ?? load()?.apiUrl ?? "https://api.indrava.net").replace(
-    /\/$/,
-    "",
-  );
+  (flag ?? process.env.INDRAVA_API_URL ?? load()?.apiUrl ?? "https://api.indrava.net")
+    .replace(/\/+$/, "")
+    .replace(/\/api\/v1$/, "");
 function argValue(name: string): string | undefined {
   const i = process.argv.indexOf(name);
   return i < 0 ? undefined : process.argv[i + 1];

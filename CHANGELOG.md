@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.5
+
+- Fix: `INDRAVA_API_URL` (or `--api-url`) ending in `/api/v1` works again, as it did up to 0.2.2. 0.2.3 and 0.2.4 are deprecated.
+
 ## 0.2.4
 
 - `--channel` takes an id, a platform, an @handle, a channel name, a channel set or `all`; ambiguous words exit 2 with the matches.
