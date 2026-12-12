@@ -44,6 +44,7 @@ export const USAGE = `indrava <command> [options]
                              with --date 2026-12-12; local times are read in --timezone <IANA>,
                              else the workspace's zone (whoami). Also posts reschedule|patch.
   posts publish              publish now           --text "..." --channel <id>
+  posts preview <id>         how each channel will show a saved post
   posts preview              what publishing would send, a row per channel: text, link,
                              first comment, cover, problems (a server dry run) [--table]
                              [--text-only] leave the media out of the checks
@@ -119,6 +120,8 @@ export const USAGE = `indrava <command> [options]
                 is left out and printed as "Left out ..." instead of failing the post. On by
                 default when a --channel word is a channel set (--data skipBlocked:false: off).
   --idempotency-key <key>  with posts create/schedule/publish: a retry returns the same post
+  429 (rate limited): every command waits for Retry-After and retries, up to 5 times, with
+                the same Idempotency-Key, so a retried send never makes a second post.
   --wait        with posts create|save|schedule|publish|retry: follow the post, a line per
                 channel status. publish/retry/save with action "now": until every channel is
                 published or failed. schedule/create: only until the post is accepted
@@ -538,7 +541,13 @@ export function parse(argv: string[]): Command {
   // (posts create|schedule|publish take --data themselves)
   const fromFile = argv.includes("-f") || argv.some((a) => a.startsWith("--data"));
   const own = argv.slice(0, 2).join(" ");
-  if (!OWN.includes(own) || (fromFile && !(argv[0] === "posts" && (argv[1] ?? "") in ACTIONS))) {
+  // posts preview <id>: the saved post's preview (GET /posts/{id}/preview), not a dry run
+  const byId = own === "posts preview" && argv[2] !== undefined && !argv[2].startsWith("-");
+  if (
+    !OWN.includes(own) ||
+    byId ||
+    (fromFile && !(argv[0] === "posts" && (argv[1] ?? "") in ACTIONS))
+  ) {
     const command = generic(argv);
     if (command) return command;
   }

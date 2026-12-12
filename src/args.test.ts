@@ -369,3 +369,12 @@ test("--at in local time is kept for the workspace zone; --date and --timezone g
   expect(() => p("posts schedule --text hi --channel c1 --at 20:00 --date 2026-13-40")).toThrow();
   expect(() => p("posts schedule --text hi --channel c1 --date 2026-12-12")).toThrow(/--at/);
 });
+
+test("posts preview <id> reads the saved post's preview", () => {
+  expect(p("posts preview p1")).toEqual({
+    name: "call",
+    id: "posts.preview",
+    input: { id: "p1" },
+    json: false,
+  });
+});

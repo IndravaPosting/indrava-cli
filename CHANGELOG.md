@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.13
+
+- Import and `schedule -f` bodies accept a top-level `text` (the first part's text).
+
 ## 0.2.12
 
 - Waits and retries on 429 (Retry-After, same Idempotency-Key).

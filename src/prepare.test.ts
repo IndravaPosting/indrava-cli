@@ -98,3 +98,11 @@ test('"all" alone never confirms partner channels', async () => {
   expect(body.targets).toEqual([{ channelId: "c1" }]);
   expect(body.includeBroadcast).toBeUndefined();
 });
+
+test("a top-level text becomes the first part, and media joins it", async () => {
+  const out = await prepare({ text: "Hello", media: "m1" }, vi.fn() as never);
+  expect(out.parts).toEqual([{ text: "Hello", mediaIds: ["m1"] }]);
+  await expect(prepare({ text: "a", parts: [{ text: "b" }] }, vi.fn() as never)).rejects.toThrow(
+    "not both",
+  );
+});

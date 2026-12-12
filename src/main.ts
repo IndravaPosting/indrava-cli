@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import "#/temporal.ts";
 import { spawn } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";

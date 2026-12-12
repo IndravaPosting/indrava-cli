@@ -131,8 +131,13 @@ export async function prepare(
   upload?: (file: string) => Promise<string>,
   resolved?: Resolved,
 ): Promise<Record<string, unknown>> {
-  const { channels, media, campaign, ...rest } = body;
+  const { channels, media, campaign, text, ...rest } = body;
   const out: Record<string, unknown> = { ...rest };
+  // a top-level "text" is the first part's text, as `posts schedule --text` sends it
+  if (text !== undefined) {
+    if (out.parts) throw new UsageError('give "text" or "parts", not both');
+    out.parts = [{ text: String(text) }];
+  }
   const given = (rest.targets as Target[] | undefined) ?? [];
   const words = [
     ...given.map((t) => t.channelId),
