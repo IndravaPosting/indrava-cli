@@ -397,6 +397,11 @@ async function channelsConnect(cmd: Command & { name: "channels connect" }, apiU
   return { data: start, lines: [start.url] };
 }
 
+type Skipped = { skipped?: { channel: string; code: string; message: string }[] };
+/** Each channel the API left out (`skipped`), with its reason. */
+const leftOut = (data: unknown) =>
+  ((data as Skipped).skipped ?? []).map((s) => `Left out ${s.channel} (${s.code}): ${s.message}`);
+
 /** The answer of POST /posts with dryRun as a table: `channels[]`, else the older `problems`. */
 function previewTable(
   data: { channels?: ChannelPreview[]; problems?: Parameters<typeof previewRows>[0] },
@@ -697,6 +702,7 @@ async function importPosts(cmd: ImportCmd, apiUrl: string) {
         const v = await api<{
           problems: Problem[];
           channels: { provider: string; name: string }[];
+          skipped?: { channel: string; code: string }[];
         }>(apiUrl, "POST", "/posts/validate", { ...check, preview: true });
         results.push({ post: n, scheduledAt: at ?? null, ...v });
         lines.push(
@@ -705,7 +711,10 @@ async function importPosts(cmd: ImportCmd, apiUrl: string) {
             at && new Date(at).toISOString(),
             zone,
             v.channels.map(channelLabel),
-            v.problems.filter((p) => p.severity !== "info").map((p) => p.message),
+            [
+              ...v.problems.filter((p) => p.severity !== "info").map((p) => p.message),
+              ...(v.skipped ?? []).map((k) => `left out ${k.channel} (${k.code})`),
+            ],
           ),
         );
         continue;
@@ -922,7 +931,12 @@ async function run(
         const { table, lines } = previewTable(data, channels);
         return {
           data: { ...data, table, resolved: Object.fromEntries(resolved) },
-          lines: [...said, ...(await scheduledLine(apiUrl, body.scheduledAt)), ...lines],
+          lines: [
+            ...said,
+            ...(await scheduledLine(apiUrl, body.scheduledAt)),
+            ...lines,
+            ...leftOut(data),
+          ],
         };
       }
       if (cmd.dryRun)
@@ -936,23 +950,23 @@ async function run(
         cmd.idempotencyKey ? { "idempotency-key": cmd.idempotencyKey } : {},
       );
       // stderr: stdout stays the id alone for scripts
-      if (!cmd.json)
-        for (const s of (data as { skipped?: { channel: string; message: string }[] }).skipped ??
-          [])
-          console.error(`Left out ${s.channel}: ${s.message}`);
+      if (!cmd.json) for (const line of leftOut(data)) console.error(line);
       if (cmd.action === "draft" && !cmd.json)
         console.error("Saved as a draft (nothing will publish)");
       if (!cmd.wait) return { data, lines: [data.id] };
       if (!cmd.json) console.log(data.id);
       if (!cmd.json) for (const line of said) console.error(line);
       // schedule and create wait until the post is accepted, not until its time comes
-      return follow(
+      const followed = await follow(
         apiUrl,
         data.id,
         cmd.action === "now" ? "settled" : "accepted",
         cmd.wait,
         cmd.json,
       );
+      // the channels left out are no targets of the post: --wait --json names them still
+      const { skipped } = data as Skipped;
+      return skipped?.length ? { ...followed, data: { ...followed.data, skipped } } : followed;
     }
     case "channels connect":
       return channelsConnect(cmd, apiUrl);

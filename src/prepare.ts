@@ -143,18 +143,20 @@ export async function prepare(
     ...given.map((t) => t.channelId),
     ...(channels === undefined ? [] : [channels].flat().map(String)),
   ];
-  let namedSet = false;
+  const sets: string[] = [];
   if (words.length) {
     const targets: Target[] = [];
     // a word may stand for several channels: each gets the target's settings and parts
     for (const t of [...given, ...words.slice(given.length).map((channelId) => ({ channelId }))])
       for (const channelId of await resolveChannels([t.channelId], get, resolved, () => {
-        namedSet = true;
+        sets.push(t.channelId);
       }))
         if (!targets.some((x) => x.channelId === channelId)) targets.push({ ...t, channelId });
     out.targets = targets;
     // the API leaves a set's blocked channels out by default; it only sees ids, so say so here
-    if (namedSet && out.skipBlocked === undefined) out.skipBlocked = true;
+    if (sets.length && out.skipBlocked === undefined) out.skipBlocked = true;
+    // the set's name too: the API names back its channels this key may not post to (`skipped`)
+    if (sets.length) out.channels = [...new Set(sets)];
     // the API refuses partner channels by id unless told: here they can only have come from a
     // word naming them or "all+broadcast" ("all" never takes them), so the user meant them
     if (words.some((w) => w !== "all")) out.includeBroadcast = true;

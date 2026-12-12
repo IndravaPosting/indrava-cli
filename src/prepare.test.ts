@@ -52,6 +52,8 @@ test("channels, local media, cover, captions and campaign become the API's body"
     includeBroadcast: true,
     // "launch" is a set: its blocked channels are left out instead of failing the post
     skipBlocked: true,
+    // and the set by name, so the API names its channels this key may not use
+    channels: ["launch"],
     parts: [{ text: "hi", mediaIds: ["m_old", "m_up"] }],
     targets: [
       { channelId: "c1", settings: { utm: { campaign: "own" } } },

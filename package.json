@@ -1,21 +1,39 @@
 {
   "name": "@indrava/cli",
-  "version": "0.2.13",
+  "version": "0.2.15",
   "description": "Command-line client for the Indrava API",
   "license": "MIT",
+  "keywords": [
+    "indrava",
+    "social-media",
+    "scheduler",
+    "cli"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
   "private": true,
   "type": "module",
-  "engines": { "node": ">=24" },
-  "bin": { "indrava": "./src/main.ts" },
-  "imports": { "#/*": "./src/*" },
+  "bin": {
+    "indrava": "./src/main.ts"
+  },
+  "imports": {
+    "#/*": "./src/*"
+  },
   "scripts": {
     "typecheck": "tsc",
     "test": "vitest run",
     "release:pack": "node scripts/pack.mjs"
   },
+  "files": [
+    "src",
+    "SKILL.md",
+    "README.md",
+    "CHANGELOG.md"
+  ],
   "devDependencies": {
-    "@types/node": "26.6.11",
-    "typescript": "7.0.2",
-    "vitest": "5.1.2"
+    "@types/node": "catalog:",
+    "temporal-polyfill": "1.0.9",
+    "vitest": "catalog:"
   }
 }
