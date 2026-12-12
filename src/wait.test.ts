@@ -179,3 +179,44 @@ test("preview rows from channels[]: short link first, comment delay, pin, proble
     },
   ]);
 });
+
+test("--wait on a scheduled post ends with one summary line, after any TikTok inbox note", async () => {
+  const { scheduledLines } = await import("#/wait.ts");
+  const lines = scheduledLines(
+    {
+      id: "p1",
+      scheduledAt: "2026-12-13T01:00:00Z",
+      targets: [
+        {
+          id: "t1",
+          channelId: "c1",
+          status: "pending",
+          settings: { mode: "Send to my TikTok inbox" },
+        },
+        { id: "t2", channelId: "c2", status: "pending" },
+      ],
+    },
+    "America/New_York",
+  );
+  expect(lines).toEqual([
+    "TikTok (c1): lands in your TikTok inbox at 2026-12-12 20:00 EST (2026-12-13 01:00Z); finish it in the app",
+    "Post p1: 2026-12-12 20:00 EST (2026-12-13 01:00Z), 2 channels",
+  ]);
+});
+
+test("posts list --table: local time, first line, channel count, id", async () => {
+  const { listTable } = await import("#/wait.ts");
+  expect(
+    listTable(
+      [
+        {
+          id: "p1",
+          scheduledAt: "2026-12-13T01:00:00Z",
+          parts: [{ text: "Hello\nmore" }],
+          targets: [{}, {}],
+        },
+      ],
+      "America/New_York",
+    ),
+  ).toEqual(["time\theadline\tchannels\tid", "2026-12-12 20:00 EST\tHello\t2\tp1"]);
+});

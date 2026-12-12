@@ -15,6 +15,7 @@ import {
   UsageError,
   type Wait,
 } from "#/args.ts";
+import { cadence, dryRunLine, prepareCsv, readBodies } from "#/import.ts";
 import { buildRequest } from "#/operations.ts";
 import {
   type Channel,
@@ -25,6 +26,7 @@ import {
   resolveChannels,
   sha256,
 } from "#/prepare.ts";
+import { retrying } from "#/retry.ts";
 import { store } from "#/store.ts";
 import { resumableUpload } from "#/upload.ts";
 import { VERSION } from "#/version.ts";
@@ -33,10 +35,13 @@ import {
   channelRows,
   finalSummary,
   issueLines,
+  listTable,
   previewRows,
+  scheduledLines,
   type Post as Watched,
   watch,
 } from "#/wait.ts";
+import { resolveAt, showAt, type When } from "#/when.ts";
 
 class ApiError extends Error {
   status: number;
@@ -199,12 +204,7 @@ async function api<T>(
   // a gateway hiccup is retried where sending twice changes nothing: reads, dry runs, validate
   const text = typeof body === "string" ? body : JSON.stringify(body ?? {});
   const safe = method === "GET" || /"dryRun":\s*true/.test(text) || path.endsWith("/validate");
-  let res = await send();
-  for (let wait = 500; safe && [502, 503, 504].includes(res.status) && wait <= 4000; wait *= 2) {
-    await new Promise((r) => setTimeout(r, wait));
-    res = await send();
-  }
-  return json<T>(res);
+  return json<T>(await retrying(send, safe));
 }
 
 /** The --data value as an object: JSON text, `@file`, or `-` for standard input. */
@@ -547,7 +547,35 @@ async function setupLinks(cmd: SetupLinks & { dryRun?: boolean }, apiUrl: string
   };
 }
 
-type Post = { id: string; status: string; scheduledAt: string | null; parts: { text: string }[] };
+type Post = {
+  id: string;
+  status: string;
+  scheduledAt: string | null;
+  parts: { text: string }[];
+  targets?: unknown[];
+};
+
+/** The workspace's timezone (whoami), asked once per run. */
+let zone: Promise<string> | undefined;
+const workspaceZone = (apiUrl: string) =>
+  (zone ??= api<{ timezone?: string }>(apiUrl, "GET", "/me").then((m) => m.timezone || "UTC"));
+
+/** --at in local time as UTC ISO: --timezone, else the workspace's zone. */
+async function atFor(apiUrl: string, w: When) {
+  try {
+    return resolveAt(w, w.zone ?? (await workspaceZone(apiUrl)));
+  } catch (e) {
+    if (e instanceof ApiError) throw e;
+    throw new UsageError((e as Error).message);
+  }
+}
+
+/** "Scheduled: 2026-12-12 20:00 EST (2026-12-13 01:00Z)", or nothing without a time. */
+async function scheduledLine(apiUrl: string, at: unknown) {
+  if (typeof at !== "string" || !at) return [];
+  const z = await workspaceZone(apiUrl).catch(() => "UTC");
+  return [`Scheduled: ${showAt(at, z)}`];
+}
 
 /** --wait / posts watch: a line per status change, then the outcome and its exit code. */
 async function follow(
@@ -580,6 +608,10 @@ async function follow(
   const captions = targets.flatMap((t) =>
     t.inboxCaption ? [`TikTok inbox caption (${t.channelId}):`, t.inboxCaption, ""] : [],
   );
+  const when =
+    outcome.post.status === "scheduled"
+      ? scheduledLines(outcome.post, await workspaceZone(apiUrl).catch(() => "UTC"))
+      : [];
   return {
     data: {
       id,
@@ -593,9 +625,119 @@ async function follow(
       }),
       post: outcome.post,
     },
-    lines: [...captions, ...(outcome.note ? [outcome.note] : [])],
+    // the summary line last
+    lines: [...captions, ...(outcome.note ? [outcome.note] : []), ...when],
     code: outcome.code,
   };
+}
+
+type ImportCmd = Extract<Command, { name: "posts import" }>;
+type Problem = { message: string; severity?: string };
+
+/** posts import: a CSV through POST /posts/import, JSON or NDJSON bodies one by one through POST /posts. */
+async function importPosts(cmd: ImportCmd, apiUrl: string) {
+  const text = readFileSync(cmd.file, "utf8");
+  const zone = cmd.timezone ?? (cmd.every ? await workspaceZone(apiUrl) : "UTC");
+  const plan = cmd.every ? { every: cmd.every, at: cmd.at, start: cmd.start, zone } : undefined;
+  const bodies = readBodies(text);
+  if (!bodies) {
+    if (plan && cmd.format && cmd.format !== "YYYY-MM-DD HH:mm")
+      throw new UsageError("--every writes dates as YYYY-MM-DD HH:mm: leave --format out");
+    const data = await api<{
+      rows: {
+        line: number;
+        at: string | null;
+        channelIds?: string[];
+        errors: Problem[];
+        warnings: Problem[];
+      }[];
+    }>(apiUrl, "POST", "/posts/import", {
+      csv: await prepareCsv(text, (f) => upload(apiUrl, f, true), plan),
+      ...(cmd.mode && { mode: cmd.mode }),
+      ...(cmd.format && { format: cmd.format }),
+      ...(cmd.timezone && { timezone: cmd.timezone }),
+      ...(cmd.dryRun && { dryRun: true }),
+      ...(cmd.batchKey && { batchKey: cmd.batchKey }),
+    });
+    if (!cmd.dryRun) return { data, lines: [JSON.stringify(data, null, 2)] };
+    const names = new Map(
+      (await api<Channel[]>(apiUrl, "GET", "/channels")).map((c) => [c.id, channelLabel(c)]),
+    );
+    return {
+      data,
+      lines: data.rows.map((r) =>
+        dryRunLine(
+          `line ${r.line}`,
+          r.at,
+          zone,
+          (r.channelIds ?? []).map((id) => names.get(id) ?? id),
+          [...r.errors, ...r.warnings].map((p) => p.message),
+        ),
+      ),
+    };
+  }
+  const open = bodies.filter((b) => !b.scheduledAt);
+  const times = plan ? cadence(plan, open.length) : [];
+  const results: Record<string, unknown>[] = [];
+  const lines: string[] = [];
+  for (const [i, raw] of bodies.entries()) {
+    const n = i + 1;
+    const at = (raw.scheduledAt as string | undefined) ?? times[open.indexOf(raw)];
+    try {
+      const resolved: Resolved = new Map();
+      const body = await prepared(
+        apiUrl,
+        { ...raw, ...(at && { scheduledAt: at }) },
+        false,
+        resolved,
+      );
+      if (cmd.dryRun) {
+        const { action: _, scheduledAt: __, idempotencyKey: ___, ...check } = body;
+        const v = await api<{
+          problems: Problem[];
+          channels: { provider: string; name: string }[];
+        }>(apiUrl, "POST", "/posts/validate", { ...check, preview: true });
+        results.push({ post: n, scheduledAt: at ?? null, ...v });
+        lines.push(
+          dryRunLine(
+            `#${n}`,
+            at && new Date(at).toISOString(),
+            zone,
+            v.channels.map(channelLabel),
+            v.problems.filter((p) => p.severity !== "info").map((p) => p.message),
+          ),
+        );
+        continue;
+      }
+      const action =
+        body.action ?? (cmd.mode === "draft" || cmd.mode === "queue" ? "draft" : "schedule");
+      if (action !== "draft" && !cmd.yes) await confirmTargets(apiUrl, body, resolved);
+      const saved = await api<{ id: string; status?: string }>(apiUrl, "POST", "/posts", {
+        ...body,
+        action,
+        ...(cmd.batchKey && !body.idempotencyKey && { idempotencyKey: `${cmd.batchKey}:${n}` }),
+      });
+      if (cmd.mode === "queue" && !raw.action)
+        // a set's channels that cannot publish come off the draft instead of failing the row
+        await api(apiUrl, "POST", `/posts/${encodeURIComponent(saved.id)}/enqueue`, {
+          ...(body.skipBlocked === true && { skipBlocked: true }),
+        });
+      results.push({ post: n, id: saved.id, status: saved.status, scheduledAt: at ?? null });
+      lines.push(
+        [
+          `#${n}`,
+          saved.id,
+          cmd.mode === "queue" ? "queued" : (saved.status ?? action),
+          at ?? "-",
+        ].join("\t"),
+      );
+    } catch (e) {
+      // one bad post does not stop the others; the exit code says some failed
+      results.push({ post: n, status: "failed", error: (e as Error).message });
+      lines.push([`#${n}`, "-", "failed", (e as Error).message].join("\t"));
+    }
+  }
+  return { data: results, lines, ...(results.some((r) => r.status === "failed") && { code: 1 }) };
 }
 
 /** Runs a command; returns the data (for --json) and the lines a person reads. */
@@ -632,6 +774,7 @@ async function run(
       // flags win over --data: the file is the base, the command line the change
       let input = { ...(cmd.data === undefined ? {} : readData(cmd.data)), ...cmd.input };
       if (cmd.clientName) input.clientId = await clientId(apiUrl, cmd.clientName);
+      if (cmd.when) input.scheduledAt = await atFor(apiUrl, cmd.when);
       if (cmd.id === "posts.save" || cmd.id === "posts.validate") {
         const resolved: Resolved = new Map();
         input = await prepared(apiUrl, input, cmd.dryRun, resolved);
@@ -699,17 +842,8 @@ async function run(
       const id = await upload(apiUrl, cmd.file, cmd.cache);
       return { data: { id }, lines: [id] };
     }
-    case "posts import": {
-      const data = await api<{ rows: unknown[] }>(apiUrl, "POST", "/posts/import", {
-        csv: readFileSync(cmd.file, "utf8"),
-        ...(cmd.mode && { mode: cmd.mode }),
-        ...(cmd.format && { format: cmd.format }),
-        ...(cmd.timezone && { timezone: cmd.timezone }),
-        ...(cmd.dryRun && { dryRun: true }),
-        ...(cmd.batchKey && { batchKey: cmd.batchKey }),
-      });
-      return { data, lines: [JSON.stringify(data, null, 2)] };
-    }
+    case "posts import":
+      return importPosts(cmd, apiUrl);
     case "analytics overview": {
       const query = new URLSearchParams({ from: cmd.from, to: cmd.to });
       const data = await api<Record<string, unknown>>(
@@ -723,6 +857,10 @@ async function run(
       const query = new URLSearchParams(cmd.status.map((s) => ["status[]", s]));
       if (cmd.limit) query.set("limit", String(cmd.limit));
       const data = await api<Post[]>(apiUrl, "GET", `/posts?${query}`);
+      if (cmd.table) {
+        const z = await workspaceZone(apiUrl).catch(() => "UTC");
+        return { data, lines: listTable(data, z) };
+      }
       return {
         data,
         lines: data.map((p) =>
@@ -765,9 +903,11 @@ async function run(
       }
     }
     case "posts save": {
+      if (cmd.when) cmd = { ...cmd, at: await atFor(apiUrl, cmd.when) };
       const resolved: Resolved = new Map();
       const body = await prepared(apiUrl, saveBody(cmd, readData), cmd.dryRun, resolved);
       if (cmd.textOnly) body.ignore = ["media"];
+      if (cmd.skipBlocked) body.skipBlocked = true;
       const said = resolvedLines(resolved);
       if (cmd.printBody) console.error(JSON.stringify(body, null, 2));
       if (cmd.preview) {
@@ -781,7 +921,7 @@ async function run(
         const { table, lines } = previewTable(data, channels);
         return {
           data: { ...data, table, resolved: Object.fromEntries(resolved) },
-          lines: [...said, ...lines],
+          lines: [...said, ...(await scheduledLine(apiUrl, body.scheduledAt)), ...lines],
         };
       }
       if (cmd.dryRun)
@@ -795,6 +935,10 @@ async function run(
         cmd.idempotencyKey ? { "idempotency-key": cmd.idempotencyKey } : {},
       );
       // stderr: stdout stays the id alone for scripts
+      if (!cmd.json)
+        for (const s of (data as { skipped?: { channel: string; message: string }[] }).skipped ??
+          [])
+          console.error(`Left out ${s.channel}: ${s.message}`);
       if (cmd.action === "draft" && !cmd.json)
         console.error("Saved as a draft (nothing will publish)");
       if (!cmd.wait) return { data, lines: [data.id] };

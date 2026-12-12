@@ -65,6 +65,7 @@ export async function resolveChannels(
   specs: string[],
   get: Get,
   resolved?: Resolved,
+  onSet?: () => void,
 ): Promise<string[]> {
   if (specs.every((s) => UUID.test(s))) return specs;
   const [channels, sets] = await Promise.all([
@@ -75,6 +76,7 @@ export async function resolveChannels(
     ...new Set(
       specs.flatMap((s) => {
         const ids = match(s, channels, sets);
+        if (!channels.some((c) => c.id === s) && sets.some((x) => same(x.name, s))) onSet?.();
         const name = (id: string) => {
           const c = channels.find((x) => x.id === id);
           return c ? `${channelLabel(c)} (${id})` : id;
@@ -136,13 +138,18 @@ export async function prepare(
     ...given.map((t) => t.channelId),
     ...(channels === undefined ? [] : [channels].flat().map(String)),
   ];
+  let namedSet = false;
   if (words.length) {
     const targets: Target[] = [];
     // a word may stand for several channels: each gets the target's settings and parts
     for (const t of [...given, ...words.slice(given.length).map((channelId) => ({ channelId }))])
-      for (const channelId of await resolveChannels([t.channelId], get, resolved))
+      for (const channelId of await resolveChannels([t.channelId], get, resolved, () => {
+        namedSet = true;
+      }))
         if (!targets.some((x) => x.channelId === channelId)) targets.push({ ...t, channelId });
     out.targets = targets;
+    // the API leaves a set's blocked channels out by default; it only sees ids, so say so here
+    if (namedSet && out.skipBlocked === undefined) out.skipBlocked = true;
     // the API refuses partner channels by id unless told: here they can only have come from a
     // word naming them or "all+broadcast" ("all" never takes them), so the user meant them
     if (words.some((w) => w !== "all")) out.includeBroadcast = true;

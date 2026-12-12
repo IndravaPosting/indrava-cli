@@ -61,6 +61,22 @@ test("every API operation is a command: words name it, then fill the address, fl
   expect(p("whoami")).toEqual(call("info.me"));
   expect(p("posts delete p1")).toEqual(call("posts.remove", { id: "p1" }));
   expect(p("posts enqueue p1")).toEqual(call("slots.enqueue", { postId: "p1" }));
+  expect(p("posts enqueue p1 --skip-blocked")).toEqual(
+    call("slots.enqueue", { postId: "p1", skipBlocked: true }),
+  );
+  expect(
+    p("slots set --channel crossly-shorts,c9 --at 20:00 --days daily --timezone America/New_York"),
+  ).toEqual(
+    call("slots.setMany", {
+      channels: ["crossly-shorts", "c9"],
+      at: "20:00",
+      days: "daily",
+      timezone: "America/New_York",
+    }),
+  );
+  expect(p("queue set-zone --channel shorts --timezone UTC")).toEqual(
+    call("slots.setMany", { channels: ["shorts"], timezone: "UTC" }),
+  );
   expect(p("posts submit p1")).toEqual(call("approvals.submit", { postId: "p1" }));
 });
 
@@ -323,4 +339,33 @@ test("announcements list|add|update|remove|test|render wrap the published routes
     input: { id: "d1", postId: "p1" },
   });
   expect(helpFor("announcements")).toContain("settings:write");
+});
+
+test("--at in local time is kept for the workspace zone; --date and --timezone go with it", () => {
+  expect(p("posts schedule --text hi --channel c1 --at 20:00 --date 2026-12-12")).toMatchObject({
+    when: { at: "20:00", date: "2026-12-12" },
+  });
+  expect(
+    parse([
+      "posts",
+      "schedule",
+      "--text",
+      "hi",
+      "--channel",
+      "c1",
+      "--at",
+      "2026-12-12 20:00",
+      "--timezone",
+      "America/New_York",
+    ]),
+  ).toMatchObject({ when: { at: "2026-12-12 20:00", zone: "America/New_York" } });
+  expect(
+    p("posts reschedule p1 --at 20:00 --date 2026-12-12 --timezone Europe/Paris"),
+  ).toMatchObject({
+    id: "posts.reschedule",
+    input: { id: "p1" },
+    when: { at: "20:00", date: "2026-12-12", zone: "Europe/Paris" },
+  });
+  expect(() => p("posts schedule --text hi --channel c1 --at 20:00 --date 2026-13-40")).toThrow();
+  expect(() => p("posts schedule --text hi --channel c1 --date 2026-12-12")).toThrow(/--at/);
 });

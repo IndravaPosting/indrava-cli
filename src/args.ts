@@ -1,5 +1,6 @@
 import { parseArgs } from "node:util";
 import { OPERATIONS, type OperationId } from "#/operations.ts";
+import { hasOffset, resolveAt, type When } from "#/when.ts";
 
 export class UsageError extends Error {}
 
@@ -36,9 +37,12 @@ export const USAGE = `indrava <command> [options]
   announcements render [--id <id>] [--style '{...}'] [--post-id p]   the exact message JSON
   announcements emoji-pack --id <id>   platform logo emoji into the destination's style
   commands                   every command, one per API operation
-  posts list                 [--status draft|scheduled|published|failed ...] [--limit n]
+  posts list                 [--status draft|scheduled|published|failed ...] [--limit n] [--table]
   posts create               save a draft          --text "..." --channel <id>
-  posts schedule             publish at a time     --text "..." --channel <id> --at <ISO time>
+  posts schedule             publish at a time     --text "..." --channel <id> --at <time>
+                             --at takes ISO with Z/offset, or local "2026-12-12 20:00", or 20:00
+                             with --date 2026-12-12; local times are read in --timezone <IANA>,
+                             else the workspace's zone (whoami). Also posts reschedule|patch.
   posts publish              publish now           --text "..." --channel <id>
   posts preview              what publishing would send, a row per channel: text, link,
                              first comment, cover, problems (a server dry run) [--table]
@@ -50,10 +54,33 @@ export const USAGE = `indrava <command> [options]
   posts watch <id>           follow a post until every channel is done (see --wait)
   posts submit <id>          send a draft on its way: for approval where the workspace asks
   posts enqueue <id>         schedule a draft at the next free slot of each channel
+                             [--skip-blocked] take channels that cannot publish off the post
+  slots set --channel <set|ids,...> --at 20:00 [--at 09:00] [--days daily|weekdays|weekends|mon,wed]
+                             [--timezone Zone]   the same posting times on every channel of a
+                             set (name or id) or list; queue set-zone --channel ... sets the zone
   posts delete <id>          delete a post
   media upload <file>        add an image or video; prints the id for --media
                              [--cache] a file sent before (same content) is not sent again
-  posts import <file.csv>    create many posts     [--mode draft|schedule|queue] [--format ISO|...] [--timezone Zone] [--dry-run] [--batch-key k]
+  posts import <file>        create many posts from a .csv, a JSON array or NDJSON of posts
+                             schedule -f bodies (local media paths uploaded)
+                             [--mode draft|schedule|queue] [--format ISO|...] (CSV dates)
+                             [--timezone Zone] [--dry-run] a row per post: local time, UTC,
+                             channels, problems [--batch-key k] a retry is safe
+                             [--every 1d|12h|30m --at 20:00 --start 2026-12-12 --timezone Zone]
+                             posts without a time get one each, in file order, in --timezone
+                             or the workspace's zone (days keep the
+                             wall clock across DST; without --start: the next --at from now)
+                             CSV columns (any order, one row per post): text (thread parts
+                             split by a "---" line), date, time (or datetime), timezone,
+                             draft, client, tags (a|b), channels (names or ids, a|b) or one
+                             TRUE/FALSE column per channel name, link, first_comment
+                             (firstComment), headline body short title hashtags (also
+                             copy.headline copy.body copy.short copy.title copy.tags
+                             copy.link copy.firstComment), video cover captions (local paths
+                             or media ids), media_ids (a|b), media_url_1..10, alt_1..10,
+                             thumbnail_url, campaign (utm_campaign), standard (JSON, e.g.
+                             {"firstCommentDelayMinutes":3,"links":{"shorten":true}}), id
+                             (updates that post), <platform>.<setting> (e.g. youtube.title)
   analytics overview         totals for a period   --from <ISO time> --to <ISO time>
   usage                      the plan, what is used of each limit, API requests per day
   webhooks list|get|create|update|delete|test|deliveries   manage webhook endpoints
@@ -87,6 +114,10 @@ export const USAGE = `indrava <command> [options]
   --media       a media id or a local file (uploaded once, cached by content). In --data:
                 "media": ["a.jpg", ...] or { "video", "cover", "captions" } (local paths or ids).
                 "campaign": "spring" in --data sets utm_campaign on every channel's links.
+  --skip-blocked with posts create/schedule/publish/preview: a channel that cannot take the
+                post (paused, disconnected, platform refusal such as Pinterest trial access)
+                is left out and printed as "Left out ..." instead of failing the post. On by
+                default when a --channel word is a channel set (--data skipBlocked:false: off).
   --idempotency-key <key>  with posts create/schedule/publish: a retry returns the same post
   --wait        with posts create|save|schedule|publish|retry: follow the post, a line per
                 channel status. publish/retry/save with action "now": until every channel is
@@ -136,6 +167,8 @@ export type Command = Common &
         mergeDefaults?: boolean;
         // posts save / posts retry --wait
         wait?: Wait;
+        // posts reschedule|patch --at in local time: becomes scheduledAt once the zone is known
+        when?: When;
         // links domain setup --write: the snippets go to this file
         write?: string;
         // channels list --fields: the columns (and the keys kept with --json)
@@ -158,6 +191,9 @@ export type Command = Common &
     | {
         name: "posts import";
         file: string;
+        every?: string;
+        at?: string;
+        start?: string;
         mode?: string;
         format?: string;
         timezone?: string;
@@ -166,7 +202,7 @@ export type Command = Common &
       }
     | { name: "login"; key: boolean }
     | { name: "posts watch"; id: string; wait: Wait }
-    | { name: "posts list"; status: string[]; limit?: number }
+    | { name: "posts list"; status: string[]; limit?: number; table?: boolean }
     | {
         name: "posts save";
         action: "draft" | "schedule" | "now";
@@ -176,6 +212,8 @@ export type Command = Common &
         channels: string[];
         media: string[];
         at?: string;
+        // --at without an offset: resolved in --timezone or the workspace's zone
+        when?: When;
         idempotencyKey?: string;
         // --data: the body the flags go over
         data?: string;
@@ -184,6 +222,8 @@ export type Command = Common &
         printBody?: boolean;
         // --text-only: validation leaves the media out
         textOnly?: boolean;
+        // --skip-blocked: channels that cannot take the post are left out (POST /posts skipBlocked)
+        skipBlocked?: boolean;
       }
   );
 /** --wait: how long, and whether a channel waiting in the platform's inbox counts as done. */
@@ -332,6 +372,9 @@ function generic(argv: string[]): Command | undefined {
     if (id) break;
   }
   if (!id) return undefined;
+  // slots set / queue set-zone --channel <set|ids|words>: every channel at once (PUT /slots)
+  if ((id === "slots.set" || id === "queue.setZone") && argv.includes("--channel"))
+    id = "slots.setMany";
   const op = OPERATIONS[id];
   const params = pathParams(id);
   const given = words.slice(used);
@@ -348,6 +391,7 @@ function generic(argv: string[]): Command | undefined {
   let clientName: string | undefined;
   let wait: Wait | undefined;
   let write: string | undefined;
+  let when: Partial<When> | undefined;
   let fields: string[] | undefined;
   const flags = flagAt < 0 ? [] : argv.slice(flagAt);
   for (let i = 0; i < flags.length; i++) {
@@ -375,6 +419,10 @@ function generic(argv: string[]): Command | undefined {
       wait = { inbox: false, ...wait, timeout: seconds(t) };
       continue;
     }
+    if (name === "skip-blocked") {
+      input.skipBlocked = inline === undefined ? true : value(inline);
+      continue;
+    }
     if (name === "dry-run") {
       if (SERVER_DRY_RUN.has(id)) input.dryRun = true;
       else common.dryRun = true;
@@ -392,7 +440,11 @@ function generic(argv: string[]): Command | undefined {
       input.platform = PLATFORMS[next] ?? next;
     else if (name === "api-url") common.apiUrl = next;
     else if (name === "data") data = next;
+    else if (AT_OPS.has(id) && name in AT_FLAGS)
+      when = { ...when, [AT_FLAGS[name as keyof typeof AT_FLAGS]]: next };
     else if (name === "client") clientName = next;
+    else if (name === "channel" && id === "slots.setMany")
+      input.channels = [...((input.channels as string[]) ?? []), ...next.split(",")];
     else if (name === "set" && id === "channels.rename") {
       const [key, v] = next.split(/=(.*)/s, 2);
       if (!key || v === undefined) throw new UsageError("--set takes key=value");
@@ -425,8 +477,32 @@ function generic(argv: string[]): Command | undefined {
     ...(name === "channels defaults" && { mergeDefaults: true }),
     ...(wait && { wait }),
     ...(write && { write }),
+    ...(when && { when: atFlags(when) }),
     ...(fields && { fields }),
   };
+}
+
+/** Operations whose --at [--date] [--timezone] become `scheduledAt`. */
+const AT_OPS = new Set<OperationId>(["posts.reschedule", "posts.patch"]);
+const AT_FLAGS = { at: "at", "scheduled-at": "at", date: "date", timezone: "zone" } as const;
+/** --at with --date/--timezone, checked as far as it can be without the workspace's zone. */
+function atFlags(w: Partial<When>): When {
+  if (!w.at) throw new UsageError("--date and --timezone go with --at");
+  try {
+    resolveAt(w as When, w.zone ?? "UTC");
+  } catch (e) {
+    throw new UsageError((e as Error).message);
+  }
+  return w as When;
+}
+
+/** posts import --every/--at/--start: a cadence needs --every (zone: --timezone, else the workspace's). */
+function cadenceFlags(v: { every?: string; at?: string; start?: string }) {
+  if (!v.every) {
+    if (v.start || v.at) throw new UsageError("--at and --start go with --every");
+    return {};
+  }
+  return { every: v.every, ...(v.at && { at: v.at }), ...(v.start && { start: v.start }) };
 }
 
 /** Commands with their own options; every other command is `generic`. */
@@ -546,7 +622,8 @@ export function parse(argv: string[]): Command {
     };
   }
   if (group === "posts" && verb === "import") {
-    if (!arg || rest.length) throw new UsageError("Usage: indrava posts import <file.csv>");
+    if (!arg || rest.length)
+      throw new UsageError("Usage: indrava posts import <file.csv|file.json|file.ndjson>");
     return {
       ...common,
       name: "posts import",
@@ -556,6 +633,7 @@ export function parse(argv: string[]): Command {
       ...(values.format && { format: values.format }),
       ...(values.timezone && { timezone: values.timezone }),
       ...(values["batch-key"] && { batchKey: values["batch-key"] }),
+      ...cadenceFlags(values),
     };
   }
   if (group === "posts" && verb === "list") {
@@ -563,7 +641,13 @@ export function parse(argv: string[]): Command {
     const limit = values.limit === undefined ? undefined : Number(values.limit);
     if (limit !== undefined && !(Number.isInteger(limit) && limit >= 1 && limit <= 500))
       throw new UsageError("--limit must be a whole number from 1 to 500");
-    return { ...common, name: "posts list", status: values.status, ...(limit && { limit }) };
+    return {
+      ...common,
+      name: "posts list",
+      status: values.status,
+      ...(limit && { limit }),
+      ...(values.table && { table: true }),
+    };
   }
   if (group === "posts" && verb === "watch") {
     if (!arg || rest.length) throw new UsageError("Usage: indrava posts watch <id>");
@@ -580,9 +664,12 @@ export function parse(argv: string[]): Command {
     if (action === "schedule") {
       if (!data && !values.at)
         throw new UsageError("--at is required, e.g. --at 2027-01-31T09:00:00Z");
-      if (values.at && Number.isNaN(Date.parse(values.at)))
-        throw new UsageError(`--at is not a time: ${values.at}`);
     } else if (values.at) throw new UsageError(`--at only goes with "posts schedule"`);
+    if ((values.date || values.timezone) && !values.at)
+      throw new UsageError("--date and --timezone go with --at");
+    const when = values.at
+      ? atFlags({ at: values.at, date: values.date, zone: values.timezone })
+      : undefined;
     if (values["text-only"] && verb !== "preview" && !values["dry-run"])
       throw new UsageError("--text-only goes with posts preview or --dry-run");
     return {
@@ -593,12 +680,13 @@ export function parse(argv: string[]): Command {
       text: values.text,
       channels: values.channel,
       media: values.media,
-      ...(values.at && { at: new Date(values.at).toISOString() }),
+      ...(when && (hasOffset(when.at) && !when.date ? { at: resolveAt(when, "UTC") } : { when })),
       ...(values["idempotency-key"] && { idempotencyKey: values["idempotency-key"] }),
       ...(data && { data }),
       ...(wait && { wait }),
       ...(values["print-body"] && { printBody: true }),
       ...(values["text-only"] && { textOnly: true }),
+      ...(values["skip-blocked"] && { skipBlocked: true }),
     };
   }
   throw new UsageError(`Unknown command: ${positionals.join(" ")}`);
@@ -722,8 +810,11 @@ const read = (args: string[]) =>
       mode: { type: "string" },
       format: { type: "string" },
       timezone: { type: "string" },
+      date: { type: "string" },
       "dry-run": { type: "boolean", default: false },
       "batch-key": { type: "string" },
+      every: { type: "string" },
+      start: { type: "string" },
       data: { type: "string" },
       file: { type: "string", short: "f" },
       wait: { type: "boolean", default: false },
@@ -734,6 +825,7 @@ const read = (args: string[]) =>
       timeout: { type: "string" },
       "print-body": { type: "boolean", default: false },
       "text-only": { type: "boolean", default: false },
+      "skip-blocked": { type: "boolean" },
       "first-comment": { type: "boolean", default: false },
       delay: { type: "string" },
       shorten: { type: "boolean", default: false },

@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.2.12
+
+- Waits and retries on 429 (Retry-After, same Idempotency-Key).
+- `posts import` takes JSON/NDJSON bodies, `--every/--at/--start/--timezone` cadence, `--dry-run` rows with local and UTC time; CSV `video`/`cover`/`captions`/`copy.*` columns.
+- `--at "2026-12-12 20:00" --timezone Zone` and `--at 20:00 --date …` local times; times printed local + UTC.
+- `slots set --channel <set>` / `queue set-zone --channel <set>`; `--skip-blocked`.
+- `posts list --table`, a summary line after `--wait`, `board free-slots` defaults to 5.
+
 ## 0.2.11
 
 - `indrava announcements list|add|update|remove|test|render|emoji-pack`: Slack/Discord post announcement cards from the CLI (needs a key with settings:write). `test --dry-run` and `render` print the exact payload and files without sending.

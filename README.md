@@ -50,6 +50,11 @@ schedule to more than 5 channels, or to `all`, lists them (`provider @handle (id
 terminal; without one it exits 2 unless `--yes`. `channels connect <provider>` prints an OAuth
 sign-in URL (opened unless `--no-open`), or the fields to pass as `--field key=value`;
 `--invite [--client name]` prints a connect link for someone else.
+A post to a channel set leaves out the set's channels that cannot take it (paused, disconnected,
+a platform refusal such as Pinterest trial access) and prints `Left out <channel>: <reason>`;
+`--skip-blocked` does that for any post, `posts enqueue <id> --skip-blocked` for the queue.
+`slots set --channel <set|id,id> --at 20:00 --days daily --timezone <zone>` gives every channel
+of a set the same posting times (`queue set-zone --channel ...` only the zone).
 
 ## Release
 

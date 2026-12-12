@@ -235,3 +235,75 @@ test("--wait --json: stdout is one JSON object, the status lines go to stderr", 
   ]);
   expect(JSON.parse(out.stdout)).toMatchObject({ id: "p1", exitCode: 0 });
 });
+
+test("posts import: NDJSON bodies go to POST /posts one by one, timed by --every in the zone", async () => {
+  const { mkdtempSync, rmSync, writeFileSync } = await import("node:fs");
+  const { join } = await import("node:path");
+  const { tmpdir } = await import("node:os");
+  const dir = mkdtempSync(join(tmpdir(), "indrava-import-"));
+  const file = join(dir, "posts.ndjson");
+  writeFileSync(
+    file,
+    [
+      { text: "a", channels: ["Main"], campaign: "spring" },
+      {
+        parts: [{ text: "b" }],
+        targets: [{ channelId: "c1" }],
+        scheduledAt: "2027-05-01T10:00:00Z",
+      },
+      { copy: { headline: "c" }, channels: ["c1"] },
+    ]
+      .map((b) => JSON.stringify(b))
+      .join("\n"),
+  );
+  const from = seen.length;
+  const out = await cli([
+    "posts",
+    "import",
+    file,
+    "--every",
+    "1d",
+    "--at",
+    "20:00",
+    "--start",
+    "2027-03-13",
+    "--timezone",
+    "America/New_York",
+    "--batch-key",
+    "b1",
+    "--json",
+  ]);
+  rmSync(dir, { recursive: true });
+  expect(out.code ?? 0).toBe(0);
+  const posts = seen
+    .slice(from)
+    .filter((s) => s.url === "/api/v1/posts")
+    .map((s) => JSON.parse(s.body));
+  expect(posts.map((p) => [p.scheduledAt, p.action, p.idempotencyKey])).toEqual([
+    ["2027-03-14T01:00:00Z", "schedule", "b1:1"],
+    ["2027-05-01T10:00:00Z", "schedule", "b1:2"],
+    ["2027-03-15T00:00:00Z", "schedule", "b1:3"],
+  ]);
+  expect(posts[0].targets[0].settings.utm).toEqual({ campaign: "spring" });
+});
+
+test("posts import: --every without --timezone reads the workspace zone; 'all' asks like schedule", async () => {
+  const { mkdtempSync, rmSync, writeFileSync } = await import("node:fs");
+  const { join } = await import("node:path");
+  const { tmpdir } = await import("node:os");
+  const dir = mkdtempSync(join(tmpdir(), "indrava-import-"));
+  const file = join(dir, "posts.ndjson");
+  writeFileSync(file, JSON.stringify({ text: "a", channels: "all" }));
+  const args = ["posts", "import", file, "--every", "1d", "--at", "20:00", "--start", "2027-03-13"];
+  const from = seen.length;
+  const asked = await cli([...args, "--json"]);
+  expect(asked.code).toBe(1);
+  expect(asked.stdout + asked.stderr).toContain("add --yes");
+  expect(seen.slice(from).some((s) => s.url === "/api/v1/me")).toBe(true);
+  expect(seen.slice(from).some((s) => s.url === "/api/v1/posts")).toBe(false);
+  const ok = await cli([...args, "--yes", "--json"]);
+  rmSync(dir, { recursive: true });
+  expect(ok.code ?? 0).toBe(0);
+  // /me answers no zone here: UTC
+  expect(JSON.parse(seen.at(-1)?.body ?? "{}").scheduledAt).toBe("2027-03-13T20:00:00Z");
+});

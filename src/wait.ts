@@ -2,6 +2,7 @@
 // change and the "accepted" stop for posts that are not meant to go out yet.
 
 import { channelLabel } from "#/prepare.ts";
+import { showAt } from "#/when.ts";
 export type Target = {
   id: string;
   channelId: string;
@@ -15,8 +16,15 @@ export type Target = {
   sentParts?: { partIndex: number; kind: string; url: string | null }[];
   /** a TikTok upload waiting in the inbox: the caption to paste there, links and UTM included */
   inboxCaption?: string | null;
+  settings?: Record<string, unknown>;
 };
-export type Post = { id: string; status: string; draftProblem?: unknown; targets: Target[] };
+export type Post = {
+  id: string;
+  status: string;
+  scheduledAt?: string | null;
+  draftProblem?: unknown;
+  targets: Target[];
+};
 export type Change = {
   postId: string;
   targetId?: string;
@@ -264,4 +272,39 @@ export function issueLines(data: unknown): string[] {
       return path ? `${path}: ${i.message ?? "invalid"}` : (i.message ?? "invalid");
     });
   return Object.entries(data).map(([k, v]) => `${k}: ${JSON.stringify(v)}`);
+}
+
+/** posts list --table: local time (workspace zone), headline (first line), channel count, id. */
+export function listTable(
+  list: {
+    id: string;
+    scheduledAt: string | null;
+    parts: { text: string }[];
+    targets?: unknown[];
+  }[],
+  zone: string,
+) {
+  const rows = list.map((p) => [
+    p.scheduledAt ? showAt(p.scheduledAt, zone).replace(/ \(.*\)$/, "") : "-",
+    (p.parts[0]?.text ?? "").split("\n")[0]?.trim().slice(0, 60) || "-",
+    String(p.targets?.length ?? 0),
+    p.id,
+  ]);
+  return [["time", "headline", "channels", "id"], ...rows].map((r) => r.join("\t"));
+}
+
+/** --wait on a scheduled post: TikTok targets bound for the inbox, then one summary line. */
+export function scheduledLines(
+  post: { id: string; scheduledAt?: string | null; targets: Target[] },
+  zone: string,
+): string[] {
+  if (!post.scheduledAt) return [];
+  const at = showAt(post.scheduledAt, zone);
+  const inbox = post.targets.flatMap((t) =>
+    t.status === "pending" && t.settings?.mode === "Send to my TikTok inbox"
+      ? [`TikTok (${t.channelId}): lands in your TikTok inbox at ${at}; finish it in the app`]
+      : [],
+  );
+  const n = post.targets.length;
+  return [...inbox, `Post ${post.id}: ${at}, ${n} ${n === 1 ? "channel" : "channels"}`];
 }

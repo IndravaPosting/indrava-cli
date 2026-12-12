@@ -42,13 +42,21 @@ run it first, and stop if a scope you need is missing.
     indrava media upload ./picture.png --json         # prints the id for --media
     indrava posts create   --text "..." --channel <id>                  # a draft
     indrava posts schedule --text "..." --channel <id> --at <ISO time>
+    indrava posts schedule --text "..." --channel <id> --at "2026-12-12 20:00" --timezone America/New_York
+    indrava posts schedule --text "..." --channel <id> --at 20:00 --date 2026-12-12   # workspace zone
+    indrava posts reschedule <id> --at 20:00 --date 2026-12-13   # same --at forms
     indrava posts publish  --text "..." --channel <id>                  # goes out now
     indrava posts publish  --data @post.json --wait   # whole body from JSON; flags go over it
     indrava posts watch <id> --json   # stdout: one final JSON object; stderr: NDJSON per status change
     indrava posts submit <id>      # send a draft on: for approval where the workspace asks
     indrava posts enqueue <id>     # schedule a draft at the next free slot of each channel
+    indrava posts enqueue <id> --skip-blocked   # channels that cannot publish come off the draft
+    indrava slots set --channel crossly-shorts --at 20:00 --days daily --timezone America/New_York
+    indrava queue set-zone --channel crossly-shorts --timezone Europe/London   # zone only
     indrava posts list --status scheduled --limit 20 --json
     indrava posts delete <id>
+    indrava posts import posts.ndjson --every 1d --at 20:00 --start 2026-12-12 --timezone America/New_York --dry-run
+    indrava posts import posts.csv --mode queue    # CSV, JSON array or NDJSON (schedule -f bodies)
     indrava analytics overview --from <ISO time> --to <ISO time> --json
     indrava announcements list --json              # Slack/Discord cards when a post is out
     indrava announcements add --type discord --url <webhook> --name socials --style '{"format":"components"}'
@@ -59,12 +67,26 @@ run it first, and stop if a scope you need is missing.
 Announcement commands need a key with `settings:write` (Developers → API keys); a 403 names
 the missing scope.
 
+`posts import <file>`: a JSON array or NDJSON of the bodies `posts schedule -f` takes (local media
+paths uploaded; `copy`, `campaign`, `standard` per post), or a CSV (`indrava posts import --help`
+lists its columns, including `video`, `cover`, `captions`, `copy.*`, `campaign`, `firstComment`,
+`standard` as JSON). `--every 1d|12h --at 20:00 --start <date> --timezone <zone>` times the posts
+without one in file order (DST-correct; the workspace's zone without `--timezone`); a JSON or
+NDJSON post to more than 5 channels or `all` asks first, like `posts schedule` (`--yes` skips it); `--dry-run` prints local time, UTC, channels and problems
+per post; `--batch-key` makes a retry safe. A failed post exits 1, the others still go.
+
 `--wait` on `posts create|schedule|publish|save|retry` follows the post (`schedule` and
 `create` only until it is accepted). A channel waiting in the platform's inbox counts as done
 with a note; `--wait-inbox` keeps waiting; `--timeout 600` (seconds) by default.
 
 `--text`, `--channel` and `--media` repeat: several `--text` make a thread, several
 `--channel` cross-post, `--media` attaches files to the first part.
+
+A channel set as `--channel` leaves out its channels that cannot take the post (paused with
+`channels disable`, disconnected, a platform refusal such as `pinterest_trial_access`): stderr
+says `Left out <channel>: <reason>`, `--json` has them in `skipped`. `--skip-blocked` does the
+same for any post; in `--data`, `"skipBlocked": false` fails the post instead. A paused channel
+named on its own fails the post (`channel_is_disabled`).
 
 `--channel` takes `all` or the first match of: an id, a channel set's name, an exact `@handle`,
 an exact channel name, a platform (`instagram`); an ambiguous word exits 2 listing the matches,
