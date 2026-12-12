@@ -50,6 +50,14 @@ run it first, and stop if a scope you need is missing.
     indrava posts list --status scheduled --limit 20 --json
     indrava posts delete <id>
     indrava analytics overview --from <ISO time> --to <ISO time> --json
+    indrava announcements list --json              # Slack/Discord cards when a post is out
+    indrava announcements add --type discord --url <webhook> --name socials --style '{"format":"components"}'
+    indrava announcements render --id <id> --post-id <post> --json   # exact payload + files, sends nothing
+    indrava announcements test --id <id> [--dry-run]                 # sample card (or its JSON)
+    indrava announcements update <id> --style '{"sendWhen":"first"}' | remove <id>
+
+Announcement commands need a key with `settings:write` (Developers → API keys); a 403 names
+the missing scope.
 
 `--wait` on `posts create|schedule|publish|save|retry` follows the post (`schedule` and
 `create` only until it is accepted). A channel waiting in the platform's inbox counts as done

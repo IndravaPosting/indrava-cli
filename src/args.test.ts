@@ -296,3 +296,31 @@ test("links domain setup and dns: aliases, platform names, --write, token or Dom
     input: { host: "go.acme.com" },
   });
 });
+
+test("announcements list|add|update|remove|test|render wrap the published routes", () => {
+  expect(p("announcements list")).toMatchObject({ name: "call", id: "postAnnouncements.list" });
+  expect(
+    p("announcements add --type discord --url https://discord.com/api/webhooks/1/t --name socials"),
+  ).toMatchObject({
+    id: "postAnnouncements.create",
+    input: { type: "discord", url: "https://discord.com/api/webhooks/1/t", name: "socials" },
+  });
+  expect(p("announcements update d1 --enabled false")).toMatchObject({
+    id: "postAnnouncements.update",
+    input: { id: "d1", enabled: false },
+  });
+  expect(p("announcements remove d1")).toMatchObject({
+    id: "postAnnouncements.remove",
+    input: { id: "d1" },
+  });
+  // the server's own dry run: the payload and files, nothing sent
+  expect(p("announcements test --id d1 --dry-run")).toMatchObject({
+    id: "postAnnouncements.test",
+    input: { id: "d1", dryRun: true },
+  });
+  expect(p("announcements render --id d1 --post-id p1")).toMatchObject({
+    id: "postAnnouncements.render",
+    input: { id: "d1", postId: "p1" },
+  });
+  expect(helpFor("announcements")).toContain("settings:write");
+});

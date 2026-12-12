@@ -28,6 +28,13 @@ export const USAGE = `indrava <command> [options]
   broadcasts groups|partners list    broadcasts check --group <id>
   broadcasts send-test --group <id> -f message.json
   campaigns list|create -f campaign.json|results <id>
+  announcements list|add|update <id>|remove <id>   Slack/Discord channels that get a card
+                             when a post is out (needs a key with settings:write)
+                             add --type discord --url <webhook> --name x [-f style.json]
+  announcements test [--id <id>|--type t --url u] [--post-id p] [--dry-run]   send a sample
+                             (--dry-run: the payload and files, nothing sent)
+  announcements render [--id <id>] [--style '{...}'] [--post-id p]   the exact message JSON
+  announcements emoji-pack --id <id>   platform logo emoji into the destination's style
   commands                   every command, one per API operation
   posts list                 [--status draft|scheduled|published|failed ...] [--limit n]
   posts create               save a draft          --text "..." --channel <id>
@@ -219,13 +226,24 @@ const ALIASES: Record<string, OperationId> = {
   "campaigns list": "broadcasts.campaigns.list",
   "campaigns create": "broadcasts.campaigns.save",
   "campaigns results": "broadcasts.campaigns.history",
+  "announcements list": "postAnnouncements.list",
+  "announcements add": "postAnnouncements.create",
+  "announcements update": "postAnnouncements.update",
+  "announcements remove": "postAnnouncements.remove",
+  "announcements test": "postAnnouncements.test",
+  "announcements render": "postAnnouncements.render",
+  "announcements emoji-pack": "postAnnouncements.emojiPack",
 };
 /** Input a short name implies. */
 const PRESETS: Record<string, Record<string, unknown>> = {
   "posts approve": { decision: "approved" },
 };
 /** Operations whose own `dryRun` previews on the server: --dry-run asks them instead. */
-const SERVER_DRY_RUN = new Set<OperationId>(["clients.assign", "bulk.import"]);
+const SERVER_DRY_RUN = new Set<OperationId>([
+  "clients.assign",
+  "bulk.import",
+  "postAnnouncements.test",
+]);
 /** Short flag names for input fields. */
 const RENAMED: Record<string, string> = {
   group: "groupId",

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.11
+
+- `indrava announcements list|add|update|remove|test|render|emoji-pack`: Slack/Discord post announcement cards from the CLI (needs a key with settings:write). `test --dry-run` and `render` print the exact payload and files without sending.
+
 ## 0.2.10
 
 - `--wait --json` / `posts watch --json`: stdout is one final JSON object; each status change goes to stderr as NDJSON.

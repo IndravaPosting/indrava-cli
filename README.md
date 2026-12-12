@@ -26,7 +26,16 @@ indrava webhooks test <id>
 indrava webhooks deliveries <id> --status failed
 indrava webhooks redeliver <id> <delivery-id>
 indrava webhooks rotate-secret <id>
+indrava announcements list                              # Slack/Discord channels told of published posts
+indrava announcements add --type discord --url <webhook> --name socials -f style.json
+indrava announcements render --id <id> --post-id <post> # the exact message JSON and files, nothing sent
+indrava announcements test --id <id> --dry-run          # the same, for the sample post
+indrava announcements update <id> --enabled false
+indrava announcements remove <id>
 ```
+
+The announcement commands need a key with `settings:write` (tick it in Developers → API keys);
+a key without it gets 403 naming the scope.
 
 `indrava commands` lists every command; `indrava help` prints the usage, `indrava <command> --help`
 the usage of one. The npm package needs Node 20 or newer; this source runs on Node 26. The API
