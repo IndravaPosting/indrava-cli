@@ -1,6 +1,7 @@
 // A whole partner broadcast as one file (YAML or JSON): its parts, edits and replies in plain
 // objects. Pure: files are read through `read`, nothing here talks to the API.
 import { createHash } from "node:crypto";
+import { homedir } from "node:os";
 import { dirname, extname, resolve } from "node:path";
 import { parse, stringify } from "yaml";
 import { seconds, UsageError } from "#/args-error.ts";
@@ -93,6 +94,10 @@ const timeOf = (v: unknown): Date | undefined => {
   return Number.isNaN(+at) || !/(Z|[+-]\d\d:?\d\d)$/i.test(String(v)) ? undefined : at;
 };
 
+/** A path of the file: relative to it, absolute, or from the home folder. */
+const pathOf = (dir: string, p: string) =>
+  p.startsWith("~/") ? resolve(homedir(), p.slice(2)) : resolve(dir, p);
+
 export const isPath = (v: string) =>
   /^(\.{0,2}\/|~\/)/.test(v) || (!!extname(v) && !/^\w+:/.test(v));
 const PICTURE = ["image", "thumbnail"];
@@ -111,7 +116,7 @@ function embedOf(raw: unknown, dir: string, where: string): Obj {
   const e = { ...object(raw, where) };
   // `thumbnail: ./x.png` is short for `thumbnail: { url: ./x.png }`
   for (const k of PICTURE) if (typeof e[k] === "string") e[k] = { url: e[k] };
-  return eachPicture(e, (url) => (isPath(url) ? resolve(dir, url) : url));
+  return eachPicture(e, (url) => (isPath(url) ? pathOf(dir, url) : url));
 }
 
 /**
@@ -121,7 +126,7 @@ function embedOf(raw: unknown, dir: string, where: string): Obj {
 function placed(value: unknown, media: string[], dir: string): unknown {
   const file = (v: unknown): unknown => {
     if (typeof v !== "string" || /^(https?:|\{)/.test(v)) return v;
-    const f = isPath(v) ? resolve(dir, v) : v;
+    const f = isPath(v) ? pathOf(dir, v) : v;
     if (!media.includes(f)) media.push(f);
     return media.indexOf(f);
   };
@@ -178,7 +183,7 @@ export function load(
   // an embed as an object, or the path of a JSON or YAML file that holds one
   const embed = (v: unknown, where: string): Obj[] => {
     if (typeof v !== "string") return [embedOf(v, dir, where)];
-    const p = resolve(dir, v);
+    const p = pathOf(dir, v);
     const found = fill(data(p), vars);
     return (Array.isArray(found) ? found : [found]).map((e) => embedOf(e, dirname(p), v));
   };
@@ -212,7 +217,7 @@ export function load(
       }),
     };
     const media = (o.media === undefined ? (base?.media ?? []) : [o.media].flat().map(String)).map(
-      (p) => (isPath(p) ? resolve(dir, p) : p),
+      (p) => (isPath(p) ? pathOf(dir, p) : p),
     );
     const blocks = o.blocks === undefined ? undefined : placed(o.blocks, media, dir);
     const look = Object.fromEntries(

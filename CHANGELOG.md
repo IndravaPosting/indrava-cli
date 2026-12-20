@@ -2,6 +2,11 @@
 
 Dates are UTC, the day the version reached npm.
 
+## 0.3.1
+
+- A broadcast file may name files from the home folder (`~/media/tour.mp4`).
+- The API reference now lists every card block and Discord setting; a path sent as a media id is refused with what to do instead.
+
 ## 0.3.0 (2026-12-20)
 
 - `broadcast plan|preview|send|diff|apply|edit|reply|export -f broadcast.yaml`: a whole partner broadcast in one YAML or JSON file, with its parts, embeds, buttons, local media and pictures, edits, replies and variables. `send --test` reaches the test group only; the same file sent again returns the same post.
