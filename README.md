@@ -39,7 +39,7 @@ buttons, local media, edits, replies, variables):
 
 ```sh
 indrava broadcast plan    -f giveaway.yaml               # who gets what, and every problem
-indrava broadcast preview -f giveaway.yaml --partner acme --out preview.html
+indrava broadcast preview -f giveaway.yaml --partner acme --out preview.html  # keys: see plan
 indrava broadcast send    -f giveaway.yaml --test        # every part, to the test group only
 indrava broadcast send    -f giveaway.yaml --yes         # for real; a second run sends nothing new
 indrava broadcast diff    -f giveaway.yaml <post-id>     # then: apply, edit, reply
@@ -47,7 +47,8 @@ indrava broadcast export  <post-id> > giveaway.yaml
 indrava posts unsend <post-id> --partner acme --part 2   # delete messages from Discord
 ```
 
-The file's format: https://help.indrava.net (Discord partner broadcasts, "A broadcast as one file").
+The file's format: https://indrava.forumulate.com/help/discord-partner-broadcasts#a-broadcast-as-one-file. Card blocks and their keys: `indrava broadcast schema`, or the
+[REST guide](https://indrava.forumulate.com/docs/rest-api/discord-messages).
 
 The announcement commands need a key with `settings:write` (tick it in Developers → API keys);
 a key without it gets 403 naming the scope.

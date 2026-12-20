@@ -24,14 +24,17 @@ export const USAGE = `indrava <command> [options]
   broadcasts send-test --group <id> -f message.json
   broadcast plan -f x.yaml   a whole partner broadcast in one file: what it sends, to whom, and
                              everything that would stop it (nothing is sent) [--test]
-  broadcast preview -f x.yaml --partner <key>   one partner's messages as JSON, or drawn:
+  broadcast preview -f x.yaml [--partner <key>]   one partner's messages as JSON, or drawn
+                             (no --partner: the group's only partner; plan lists the keys):
                              --out p.html (or p.png, needs Chrome) [--mobile]
   broadcast send -f x.yaml   send every part, wait for all, schedule the timed edits and replies.
-                             [--test] only the test group; [--again] a new post for the same file
+                             [--test] only the test group; [--again] a new post for the same file,
+                             also when the same content went out within 24 hours (allowDuplicate)
   broadcast diff|apply -f x.yaml <post-id>   what the file changes in a sent post; apply edits it
   broadcast edit|reply -f x.yaml <post-id> [--id n]   run one of the file's edits or replies now
                              all: [--var name=value] over the file's vars, [--yes]
   broadcast export <post-id>   a sent post as such a file
+  broadcast schema           every card block and its keys, as the API checks them
   campaigns list|create -f campaign.json|results <id>
   announcements list|add|update <id>|remove <id>   Slack/Discord channels that get a card
                              when a post is out (needs a key with settings:write)

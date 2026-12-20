@@ -295,3 +295,41 @@ test("broadcast and unsend options", () => {
   ).toMatchObject({ name: "posts unsend", id: "p1", partners: ["a", "b"], part: 2, yes: true });
   expect(() => parse(["posts", "unsend", "p1", "--part", "0"])).toThrow(UsageError);
 });
+
+test("blocks under settings are each part's, with their paths uploaded; allowDuplicate reaches the post", () => {
+  const yaml = `name: a
+group: g
+allowDuplicate: true
+settings:
+  blocks: [{ gallery: [./grid.png] }, { text: hi, accessory: { thumbnail: ./logo.png } }]
+  confirm: true
+parts:
+  - { id: one }
+  - { id: two, embed: { title: Own } }
+`;
+  const m = load("/w/a.yaml", () => yaml);
+  expect(filesOf(m).media).toEqual(["/w/grid.png", "/w/logo.png"]);
+  const body = bodyOf(
+    m,
+    m.parts,
+    { channelId: "c", test: false },
+    {
+      media: { "/w/grid.png": "med_1", "/w/logo.png": "med_2" },
+      pictures: {},
+    },
+  );
+  expect(body.allowDuplicate).toBe(true);
+  const [target] = body.targets as { settings: Record<string, unknown> }[];
+  expect(target?.settings.confirm).toBe(true);
+  expect(target?.settings.blocks).toBeUndefined();
+  const [one, two] = (target?.settings.partSettings ?? []) as Record<string, unknown>[];
+  expect(one?.blocks).toEqual([{ gallery: [0] }, { text: "hi", accessory: { thumbnail: 1 } }]);
+  expect(two?.blocks).toBeUndefined();
+  expect((body.parts as { mediaIds: string[] }[]).map((p) => p.mediaIds)).toEqual([
+    ["med_1", "med_2"],
+    [],
+  ]);
+  expect(() =>
+    load("/w/b.yaml", () => `name: a\ngroup: g\nparts: [{ blocks: [{ type: text, text: hi }] }]`),
+  ).toThrow("keyed by its kind");
+});

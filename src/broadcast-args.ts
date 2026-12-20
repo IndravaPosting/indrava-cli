@@ -3,7 +3,17 @@ import { parseArgs } from "node:util";
 import { seconds, UsageError } from "#/args-error.ts";
 import type { Wait } from "#/args-types.ts";
 
-export const VERBS = ["plan", "preview", "send", "diff", "apply", "edit", "reply", "export"];
+export const VERBS = [
+  "plan",
+  "preview",
+  "send",
+  "diff",
+  "apply",
+  "edit",
+  "reply",
+  "export",
+  "schema",
+];
 export type Broadcast = {
   verb: string;
   file?: string;
@@ -27,9 +37,13 @@ export function broadcastArgs(argv: string[]): Broadcast & { name: "broadcast"; 
   const [verb = "", post, ...rest] = positionals;
   if (!VERBS.includes(verb)) throw new UsageError(`Usage: indrava broadcast ${VERBS.join("|")}`);
   const wantsPost = ["diff", "apply", "edit", "reply", "export"].includes(verb);
-  if (rest.length || (post !== undefined) !== wantsPost || (verb !== "export" && !v.file))
+  if (
+    rest.length ||
+    (post !== undefined) !== wantsPost ||
+    (!["export", "schema"].includes(verb) && !v.file)
+  )
     throw new UsageError(
-      `Usage: indrava broadcast ${verb}${verb === "export" ? "" : " -f <file.yaml>"}${wantsPost ? " <post-id>" : ""}`,
+      `Usage: indrava broadcast ${verb}${["export", "schema"].includes(verb) ? "" : " -f <file.yaml>"}${wantsPost ? " <post-id>" : ""}`,
     );
   const vars = Object.fromEntries(
     v.var.map((x) => {

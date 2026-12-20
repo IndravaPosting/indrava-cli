@@ -2,6 +2,13 @@
 
 Dates are UTC, the day the version reached npm.
 
+## 0.3.2
+
+- `allowDuplicate: true` in a broadcast file (top level or under `settings`); `--again` sends again even when the same content went out within 24 hours.
+- Blocks, embeds and buttons under `settings` are every part's, and their local files are uploaded like a part's own.
+- `indrava broadcast schema` prints every card block's keys from the API reference; a block written `{ type: ... }` is refused with the right form.
+- `plan` lists the partners' keys; `preview` without `--partner` shows the group's only partner.
+
 ## 0.3.1
 
 - A broadcast file may name files from the home folder (`~/media/tour.mp4`).

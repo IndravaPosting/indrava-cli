@@ -31,6 +31,8 @@ export type Manifest = {
   replies: Reply[];
   values: Obj;
   settings: Obj;
+  /** sends the same content to a channel again within 24 hours */
+  allowDuplicate: boolean;
 };
 
 const LOOK =
@@ -40,7 +42,10 @@ const LOOK =
 const POLL = ["pollOptions", "pollMultiple", "pollDurationMinutes"];
 const WORDS = ["text", "embed", "embeds", "buttons", ...LOOK];
 const KEYS = {
-  manifest: "name group testGroup client parts edits replies vars liveValues settings".split(" "),
+  manifest:
+    "name group testGroup client allowDuplicate parts edits replies vars liveValues settings".split(
+      " ",
+    ),
   part: ["id", "media", "delay", "liveValues", "poll", ...WORDS],
   edit: ["id", "at", "part", "patch"],
   reply: ["id", "at", "part", "link", "mentions", "media", "partnerPings", ...WORDS],
@@ -219,6 +224,11 @@ export function load(
     const media = (o.media === undefined ? (base?.media ?? []) : [o.media].flat().map(String)).map(
       (p) => (isPath(p) ? pathOf(dir, p) : p),
     );
+    for (const b of Array.isArray(o.blocks) ? o.blocks : [])
+      if (isObj(b) && "type" in b)
+        throw new UsageError(
+          `${where}: a block is keyed by its kind, e.g. { text: "Hi" } or { gallery: [./a.png] }, not { type: "${String(b.type)}" } (indrava broadcast schema)`,
+        );
     const blocks = o.blocks === undefined ? undefined : placed(o.blocks, media, dir);
     const look = Object.fromEntries(
       LOOK.flatMap((k) => (o[k] === undefined ? [] : [[k === "files" ? "media" : k, o[k]]])),
@@ -246,8 +256,24 @@ export function load(
     };
   };
 
+  const top = m.settings === undefined ? {} : object(m.settings, "settings");
+  // a card's words in settings are each part's own (their files are the part's), unless the part sets them
+  const shared = Object.fromEntries(
+    Object.entries(top).filter(([k]) => WORDS.includes(k) && k !== "text"),
+  );
+  const settings = Object.fromEntries(
+    Object.entries(top).filter(([k]) => !(k in shared) && k !== "allowDuplicate"),
+  );
   const parts = list(m.parts, "parts").map((p, i) => {
-    const o = object(p, `part ${i + 1}`);
+    const own = object(p, `part ${i + 1}`);
+    // a part's own blocks or embeds stand instead of all of the shared ones
+    const body = ["blocks", "embed", "embeds"];
+    const o = {
+      ...Object.fromEntries(
+        Object.entries(shared).filter(([k]) => !body.includes(k) || !body.some((x) => x in own)),
+      ),
+      ...own,
+    };
     const id = String(o.id ?? i + 1);
     only(o, KEYS.part, `part ${id}`);
     if (o.poll !== undefined && o.text !== undefined)
@@ -329,7 +355,8 @@ export function load(
     edits,
     replies,
     values,
-    settings: m.settings === undefined ? {} : object(m.settings, "settings"),
+    settings,
+    allowDuplicate: m.allowDuplicate === true || top.allowDuplicate === true,
   };
 }
 
@@ -414,6 +441,7 @@ export function bodyOf(
       },
     ],
     includeBroadcast: true,
+    ...(m.allowDuplicate && { allowDuplicate: true }),
     ...(to.clientId && { clientId: to.clientId }),
     ...(to.test && { testMode: true }),
   };

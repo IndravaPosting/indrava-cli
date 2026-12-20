@@ -190,7 +190,10 @@ async function check(apiUrl: string, { m, files, group, to }: Ready) {
       "no",
       "do not show custom emoji: {emoji:name|fallback} shows its fallback, a pasted one its name",
     ],
-    ["unknown", "may not show custom emoji (not known yet): write {emoji:name|fallback}"],
+    [
+      "unknown",
+      "may not show custom emoji (not known yet: indrava broadcasts check --group <id> learns it where the bot is in the server): write {emoji:name|fallback}",
+    ],
   ] as const) {
     const keys = partners.filter((p) => picked.has(p.key) && p.externalEmoji === state);
     if (keys.length)
@@ -223,7 +226,7 @@ function planLines(r: Ready, c: Awaited<ReturnType<typeof check>>): string[] {
       .filter(Boolean)
       .join("\t");
   return [
-    `${r.m.name} → ${r.group.name}${r.to.test ? " (test)" : ""}: ${picked.length} partner${picked.length === 1 ? "" : "s"}`,
+    `${r.m.name} → ${r.group.name}${r.to.test ? " (test)" : ""}: ${picked.length} partner${picked.length === 1 ? "" : "s"}${picked.length ? ` (${picked.join(", ")})` : ""}`,
     ...r.m.parts.map(line),
     ...r.m.edits.map(
       (e) => `  edit ${e.id}\t${e.at ?? "when you run it"}\tpart ${r.m.parts[e.part]?.id}`,
@@ -235,6 +238,36 @@ function planLines(r: Ready, c: Awaited<ReturnType<typeof check>>): string[] {
     ...c.problems.map(say),
     c.errors.length ? `${c.errors.length} to fix: nothing would be sent` : "Ready to send",
   ];
+}
+
+const isObj = (v: unknown): v is Record<string, unknown> =>
+  !!v && typeof v === "object" && !Array.isArray(v);
+/** The first object in `v`, depth first, that `ok` accepts. */
+const find = (
+  v: unknown,
+  ok: (o: Record<string, unknown>) => boolean,
+): Record<string, unknown> | undefined => {
+  if (isObj(v) && ok(v)) return v;
+  for (const x of isObj(v) ? Object.values(v) : Array.isArray(v) ? v : []) {
+    const hit = find(x, ok);
+    if (hit) return hit;
+  }
+  return undefined;
+};
+
+/** The partner a preview shows when none is named: the group's only one. */
+async function onlyPartner(apiUrl: string, r: Ready): Promise<string> {
+  const { servers } = await api<{ servers: Server[] }>(apiUrl, "POST", "/broadcasts/preview", {
+    dryRun: true,
+    groupId: r.group.id,
+    ...(r.to.test && { audience: "test" }),
+  });
+  const keys = servers.flatMap((s) => s.picked);
+  if (keys.length !== 1)
+    throw new UsageError(
+      `--partner <key> says whose message to show${keys.length ? ` (${keys.join(", ")})` : ""}`,
+    );
+  return keys[0] as string;
 }
 
 const one = <T extends { id: string }>(list: T[], what: string, pick?: string): T => {
@@ -345,13 +378,28 @@ export async function broadcast(cmd: Broadcast, apiUrl: string, follow: Follow):
     return { data: { manifest: yaml }, lines: [yaml.trimEnd()] };
   }
 
+  if (cmd.verb === "schema") {
+    // the API reference is the one source: its card block, as the API checks it
+    const doc = await api<unknown>(apiUrl, "GET", "/openapi.json");
+    const block = find(doc, (o) => isObj(o.properties) && "collapsible" in o.properties);
+    if (!block) throw new UsageError("This API's reference has no card blocks");
+    return {
+      data: { block },
+      lines: [
+        'A card block is keyed by its kind, one kind per block: { text: ... }, { gallery: [...] }, not { type: "text" }.',
+        "In a broadcast file a picture or video is a path (uploaded for you), an https address, or a media id.",
+        JSON.stringify(block, null, 2),
+      ],
+    };
+  }
+
   if (cmd.verb === "preview") {
-    if (!cmd.partner) throw new UsageError("--partner <key> says whose message to show");
     const r = await ready(cmd, apiUrl, cmd.test);
+    const key = cmd.partner ?? (await onlyPartner(apiUrl, r));
     const partner = await api<{ id: string; username: string | null; avatarUrl: string | null }>(
       apiUrl,
       "GET",
-      `/broadcasts/partners/by-key/${encodeURIComponent(cmd.partner)}`,
+      `/broadcasts/partners/by-key/${encodeURIComponent(key)}`,
     );
     const roles = r.m.parts.some((p) => p.text.includes("{partner.roles}"));
     const fileOf = async (f: string): Promise<File & { mime: string }> => {
@@ -405,7 +453,7 @@ export async function broadcast(cmd: Broadcast, apiUrl: string, follow: Follow):
       draw(html, cmd.out, width);
     }
     return {
-      data: { partner: cmd.partner, parts: shown, ...(cmd.out && { file: cmd.out }) },
+      data: { partner: key, parts: shown, ...(cmd.out && { file: cmd.out }) },
       lines: [
         ...(cmd.out ? [`Wrote ${cmd.out}`] : [JSON.stringify(shown, null, 2)]),
         ...missing.map((x) => `ERROR\t${x}`),
@@ -435,6 +483,8 @@ export async function broadcast(cmd: Broadcast, apiUrl: string, follow: Follow):
     const body = bodyOf(r.m, r.m.parts, r.to, r.files);
     const { id } = await api<{ id: string }>(apiUrl, "POST", "/posts", {
       ...body,
+      // a new send of the same content on purpose
+      ...(again && { allowDuplicate: true }),
       action: "now",
       idempotencyKey: keyOf(r.m, cmd.test ? "test" : "live", body, again),
     });
