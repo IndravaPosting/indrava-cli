@@ -2,6 +2,53 @@
 
 Dates are UTC, the day the version reached npm.
 
+## 0.3.0 (2026-12-20)
+
+- `broadcast plan|preview|send|diff|apply|edit|reply|export -f broadcast.yaml`: a whole partner broadcast in one YAML or JSON file, with its parts, embeds, buttons, local media and pictures, edits, replies and variables. `send --test` reaches the test group only; the same file sent again returns the same post.
+- In that file a part can be a card laid out as `blocks` (text, galleries, separators, files, buttons, collapsibles, containers), a `poll`, or a message with its own sender name and picture. `{name|t:R}` writes a Discord timestamp. `apply` can change a sent message's files.
+- `broadcast preview --partner <key> --out preview.html` (or `.png`, which needs Chrome; `--mobile`): one partner's messages drawn, nothing sent.
+- `posts unsend <id> [--partner key] [--part 2]`: delete a broadcast's messages from Discord.
+- `posts watch` and `--wait` end when every part is out, not after the first, and show `published (1 of 4 parts)` meanwhile.
+
+## 0.2.20 (2026-12-18)
+
+- `broadcasts live values set <post-id> --data '{"values":{"entries":412},"perPartner":{"<partnerId>":{"entries":37}}}'`, `values get`: live numbers filled into `{value.<key>}`; sent messages are re-edited at most once a minute.
+- `broadcasts live edit-send <send-id>`: edit one partner's message alone.
+- `broadcasts live scheduled-edits create|list|cancel`: change the sent messages at a time.
+- `broadcasts posts edit-all`: `partIndex` and `patch` (one embed field, one button), and a result per partner.
+- `broadcasts partners brand <id>`, `broadcasts partners by-key <key>`; `broadcasts sends list` shows Discord ids, jump links and clicks.
+
+## 0.2.19 (2026-12-18)
+
+- `members invite-link create`: `--email <address>` and `--sign-in <method>` (both repeatable; `google`, `password`, `passkey`, ...) limit who may join; `--approval-expires 7d` lets an undecided join request lapse.
+- `members invite-link rotate <id>`: a new URL for the link, printed once; the old one stops working.
+- `members invite-link list --status expired|used_up`.
+- `keys request-scopes <scope...> [--reason "..."]`: the request now lives at Atlas; a 403 for a missing scope says whether one is already waiting (`scopeRequest`).
+- `members invite` with a key: the key is recorded as the inviter.
+
+## 0.2.18 (2026-12-18)
+
+- `members invite-link create|list|get|revoke`: a link anyone can join through, with `--role`, `--access-role`, `--channel`, `--channel-set`, `--client`, `--uses` (default 1), `--expires` (default 7d, at most 30d), `--domain` (repeatable), `--require-approval`, `--label`, `--allow-admin` (single use only), `--dry-run`, `--json`. The link is printed once.
+- `members join-requests [list|approve|reject] <id>` for links that need approval.
+- `members invite --expires 7d|never --message "..."`; invitations show delivery status.
+- `members invitations` hides revoked and expired ones; `--all` shows them.
+- `keys request-scopes <scope...>` asks the workspace owner to add scopes to the current key; they approve it in Developers → API keys.
+
+## 0.2.17 (2026-12-18)
+
+- `members invite <email>` invites a person to the workspace with everything they get on joining: `--role`, `--access-role`, `--channel <name|id|set>[=level]` (repeatable), `--channel-set`, `--client` (repeatable), names or ids. `--no-send` makes a link and prints it once; `--upsert` replaces a pending invitation; `--dry-run` checks everything and creates nothing; `--json`. Exit 0 created, 1 refused (with the error code), 2 bad usage.
+- `members invitations [--status pending]`, `members invitations get|resend|revoke <id>`; a resent link invitation prints its new link.
+- `members set-role <user-id> --role <role>`, `members remove <user-id>`, `members count`.
+- `members list` shows each member's access role, own-posts-only and client limits.
+- `indrava --version` says when a newer release is on npm (checked at most once a day; `INDRAVA_NO_UPDATE_CHECK=1` turns it off).
+
+## 0.2.16 (2026-12-12)
+
+- `posts patch <id> --dry-run` asks the server and prints each channel's parts before (`-`) and after (`+`).
+- `posts patch --status scheduled --campaign 'short*' --data '{...}'` (no id) applies the patch to every matching post (PATCH /posts); `--ids a,b` picks posts by id. `--dry-run` shows each post's before/after.
+- `links retarget --post-id <id> [--from <url>] --url <url>` points a post's short links (published ones included) at a new address; `--id` for one link.
+- With the API of 2026-12-12: a `copy` change through `posts patch` replaces the first comment instead of adding a second, and rewrites links inside the text; channels edited by hand keep their parts.
+
 ## 0.2.15 (2026-12-12)
 
 - `posts import --dry-run` rows name the channels a set leaves out, with the reason code.

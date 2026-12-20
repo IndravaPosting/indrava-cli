@@ -26,6 +26,22 @@ const server = createServer(async (req: IncomingMessage, res) => {
         ? { channels: [{ channelId: "c1", text: "B", links: [{ short: "s.io/l/1" }], errors: [] }] }
         : { id: "p1" },
     );
+  else if (req.url === "/api/v1/posts" && req.method === "PATCH")
+    send(200, {
+      matched: 1,
+      changed: [
+        {
+          id: "p2",
+          answer: {
+            before: [{ channelId: "c1", parts: ["B", "Go → a.io/"] }],
+            channels: [
+              { channelId: "c1", name: "Main", parts: [{ text: "B" }, { text: "Go → a.io/s" }] },
+            ],
+          },
+        },
+      ],
+      failed: [],
+    });
   else if (req.url === "/api/v1/posts/p1")
     send(200, {
       id: "p1",
@@ -63,7 +79,12 @@ afterAll(() => server.close());
 type Out = { stdout: string; stderr: string; code?: number };
 const cli = (args: string[], base = url): Promise<Out> =>
   run("node", [bin, ...args], {
-    env: { ...process.env, INDRAVA_API_URL: base, INDRAVA_API_KEY: "k_test" },
+    env: {
+      ...process.env,
+      INDRAVA_API_URL: base,
+      INDRAVA_API_KEY: "k_test",
+      INDRAVA_NO_UPDATE_CHECK: "1",
+    },
   }).catch((e) => e as Out);
 
 test("channels list sends the bearer to the API and prints the rows", async () => {
@@ -306,4 +327,28 @@ test("posts import: --every without --timezone reads the workspace zone; 'all' a
   expect(ok.code ?? 0).toBe(0);
   // /me answers no zone here: UTC
   expect(JSON.parse(seen.at(-1)?.body ?? "{}").scheduledAt).toBe("2027-03-13T20:00:00Z");
+});
+
+test("posts patch with a filter is one PATCH /posts; --data is the patch; --dry-run shows before/after", async () => {
+  const out = await cli([
+    "posts",
+    "patch",
+    "--status",
+    "scheduled",
+    "--campaign",
+    "short*",
+    "--data",
+    '{"copy":{"link":"https://a.io/s"}}',
+    "--dry-run",
+  ]);
+  expect(seen.at(-1)).toMatchObject({ method: "PATCH", url: "/api/v1/posts" });
+  expect(JSON.parse(seen.at(-1)?.body ?? "{}")).toEqual({
+    patch: { copy: { link: "https://a.io/s" } },
+    status: ["scheduled"],
+    campaign: "short*",
+    dryRun: true,
+  });
+  expect(out.stdout).toContain("post p2");
+  expect(out.stdout).toContain("- [1] Go → a.io/");
+  expect(out.stdout).toContain("+ [1] Go → a.io/s");
 });

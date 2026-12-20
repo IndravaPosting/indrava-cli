@@ -64,6 +64,12 @@ run it first, and stop if a scope you need is missing.
     indrava announcements test --id <id> [--dry-run]                 # sample card (or its JSON)
     indrava announcements update <id> --style '{"sendWhen":"first"}' | remove <id>
 
+    indrava broadcast plan -f x.yaml               # a partner broadcast in one file: check it first
+    indrava broadcast preview -f x.yaml --partner <key> [--out p.html|p.png] [--mobile]
+    indrava broadcast send -f x.yaml --test        # test group only; then without --test, with --yes
+    indrava broadcast diff|apply|edit|reply -f x.yaml <post-id>; indrava broadcast export <post-id>
+    indrava posts unsend <id> [--partner <key>] [--part 2] --yes   # delete from Discord
+
 Announcement commands need a key with `settings:write` (Developers → API keys); a 403 names
 the missing scope.
 

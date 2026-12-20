@@ -378,3 +378,35 @@ test("posts preview <id> reads the saved post's preview", () => {
     json: false,
   });
 });
+
+test("members invite-link create and keys request-scopes", () => {
+  expect(
+    p(
+      "members invite-link create --role member --access-role Writers --channel-set Social --uses 5 --expires 30d --domain acme.com --domain b.co --email a@x.co --sign-in google --sign-in password --approval-expires 7d --require-approval --label Team --dry-run",
+    ),
+  ).toMatchObject({
+    id: "members.inviteLinks.create",
+    input: {
+      role: "org:member",
+      accessRoleId: "Writers",
+      channelSet: "Social",
+      maxUses: 5,
+      expiresInDays: 30,
+      allowedEmailDomains: ["acme.com", "b.co"],
+      allowedEmails: ["a@x.co"],
+      allowedSignInMethods: ["google", "password"],
+      joinRequestTtlDays: 7,
+      requireApproval: true,
+      label: "Team",
+      dryRun: true,
+    },
+  });
+  expect(p("members invite a@b.co --expires never --message hi")).toMatchObject({
+    input: { email: "a@b.co", expiresInDays: "never", message: "hi" },
+  });
+  expect(p("members invitations --all")).toMatchObject({ input: { status: "all" } });
+  expect(p("keys request-scopes members:write posts:read")).toMatchObject({
+    id: "info.requestScopes",
+    input: { scopes: ["members:write", "posts:read"] },
+  });
+});

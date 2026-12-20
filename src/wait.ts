@@ -13,6 +13,8 @@ export type Target = {
   /** why an unsettled channel waits (a quota, a rate limit) and when it tries again */
   pending?: { reason: string; since?: string; retryAt?: string; resetsAt?: string } | null;
   /** what each part sent and became: [0] the post, then its first comment or replies */
+  /** a published target may still have later parts to send (API from 2026-12-20) */
+  delivery?: { partsTotal: number; partsSent: number; done: boolean };
   sentParts?: { partIndex: number; kind: string; url: string | null }[];
   /** a TikTok upload waiting in the inbox: the caption to paste there, links and UTM included */
   inboxCaption?: string | null;
@@ -33,6 +35,8 @@ export type Change = {
   error?: string;
   remoteUrl?: string;
   reason?: string;
+  partsSent?: number;
+  partsTotal?: number;
 };
 export type WaitOptions = {
   /** settled: every channel is done; accepted: the post was taken (scheduled, a draft, awaiting approval) */
@@ -56,6 +60,10 @@ export type Outcome = {
 
 const OPEN = ["pending", "publishing"];
 
+/** Not finished: it has not published, or it has and later parts are still to go out. */
+const open = (t: Target) =>
+  OPEN.includes(t.status) || (t.status === "published" && t.delivery?.done === false);
+
 function verdict(post: Post, o: WaitOptions): Omit<Outcome, "post"> | undefined {
   // a draft with a problem: its `mediaAsync` files could not be fetched
   if (post.status === "draft" && post.draftProblem)
@@ -65,10 +73,8 @@ function verdict(post: Post, o: WaitOptions): Omit<Outcome, "post"> | undefined 
   if (o.until === "accepted") return { code: post.status === "partial" ? 1 : 0 };
   if (post.status === "pending_approval") return { code: 1, note: "It waits for approval" };
   if (post.status === "draft") return { code: 1, note: "It is a draft" };
-  const open = post.targets.filter(
-    (t) => OPEN.includes(t.status) || (o.inbox && t.status === "waiting_in_inbox"),
-  );
-  if (open.length || (!post.targets.length && post.status !== "published")) return undefined;
+  const left = post.targets.filter((t) => open(t) || (o.inbox && t.status === "waiting_in_inbox"));
+  if (left.length || (!post.targets.length && post.status !== "published")) return undefined;
   const failed = post.targets.some((t) => t.status === "failed");
   const inbox = post.targets.some((t) => t.status === "waiting_in_inbox");
   return {
@@ -93,7 +99,8 @@ export async function watch(
     seen.set("", post.status);
     for (const t of post.targets) {
       // a line only when the status or the reason it waits changes, not every poll
-      const key = `${t.status}\0${t.pending?.reason ?? ""}`;
+      const many = (t.delivery?.partsTotal ?? 1) > 1 ? t.delivery : undefined;
+      const key = `${t.status}\0${t.pending?.reason ?? ""}\0${many?.partsSent ?? ""}`;
       if (seen.get(t.id) === key) continue;
       seen.set(t.id, key);
       emit({
@@ -104,6 +111,7 @@ export async function watch(
         ...(t.error && { error: t.error }),
         ...(t.remoteUrl && { remoteUrl: t.remoteUrl }),
         ...(t.pending?.reason && { reason: t.pending.reason }),
+        ...(many && { partsSent: many.partsSent, partsTotal: many.partsTotal }),
       });
     }
     const done = verdict(post, o);
@@ -118,10 +126,10 @@ export function timedOut(post: Post, timeout: number): Outcome {
   const summary: Record<string, number> = {};
   const waiting: NonNullable<Outcome["waiting"]> = [];
   for (const t of post.targets) {
-    const open = OPEN.includes(t.status);
-    const key = open ? "waiting" : t.status;
+    const left = open(t);
+    const key = left ? "waiting" : t.status;
     summary[key] = (summary[key] ?? 0) + 1;
-    if (!open) continue;
+    if (!left) continue;
     const retryAt = t.pending?.retryAt ?? t.pending?.resetsAt;
     waiting.push({
       channelId: t.channelId,
@@ -153,6 +161,7 @@ export function finalSummary(post: Post, links: ShortLink[]) {
     channelId: t.channelId,
     status: t.status,
     remoteUrl: t.remoteUrl ?? null,
+    ...(t.delivery && { partsSent: t.delivery.partsSent, partsTotal: t.delivery.partsTotal }),
     firstCommentUrl: t.sentParts?.find((p) => p.partIndex === 1)?.url ?? null,
     inboxCaption: t.inboxCaption ?? null,
     shortLinks: links

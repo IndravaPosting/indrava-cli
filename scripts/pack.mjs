@@ -25,7 +25,7 @@ try {
   cpSync(join(root, "src"), src, { recursive: true, filter: (f) => !f.endsWith(".test.ts") });
   for (const f of readdirSync(src)) {
     const file = join(src, f);
-    writeFileSync(file, readFileSync(file, "utf8").replaceAll('from "#/', 'from "./'));
+    writeFileSync(file, readFileSync(file, "utf8").replaceAll(/(from |import )"#\//g, '$1"./'));
   }
   const pkg = join(tmp, "package");
   const main = join(pkg, "dist", "main.js");
@@ -39,13 +39,17 @@ try {
       "--platform=node",
       "--format=esm",
       "--target=node20",
+      // yaml is CommonJS and asks for node's own modules with require()
+      '--banner:js=import { createRequire as __cr } from "node:module"; const require = __cr(import.meta.url);',
       `--outfile=${main}`,
     ],
-    { stdio: "inherit" },
+    // the copy lives in a temp dir: dependencies (temporal-polyfill, yaml) resolve from ours
+    { stdio: "inherit", env: { ...process.env, NODE_PATH: join(root, "node_modules") } },
   );
   if (!readFileSync(main, "utf8").startsWith("#!")) throw new Error("dist/main.js has no shebang");
   chmodSync(main, 0o755);
-  for (const f of ["README.md", "SKILL.md", "LICENSE"]) cpSync(join(root, f), join(pkg, f));
+  for (const f of ["README.md", "SKILL.md", "LICENSE", "CHANGELOG.md"])
+    cpSync(join(root, f), join(pkg, f));
   writeFileSync(
     join(pkg, "package.json"),
     `${JSON.stringify(
@@ -61,7 +65,7 @@ try {
         type: "module",
         engines: { node: ">=20" },
         bin: { indrava: "dist/main.js" },
-        files: ["dist", "README.md", "SKILL.md", "LICENSE"],
+        files: ["dist", "README.md", "SKILL.md", "LICENSE", "CHANGELOG.md"],
       },
       null,
       2,

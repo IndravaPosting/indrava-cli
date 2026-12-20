@@ -1,6 +1,6 @@
 {
   "name": "@indrava/cli",
-  "version": "0.2.15",
+  "version": "0.3.0",
   "description": "Command-line client for the Indrava API",
   "license": "MIT",
   "private": true,
@@ -23,6 +23,7 @@
     "@types/node": "26.6.11",
     "typescript": "7.0.2",
     "vitest": "5.1.2",
-    "temporal-polyfill": "1.0.9"
+    "temporal-polyfill": "1.0.9",
+    "yaml": "2.9.1"
   }
 }

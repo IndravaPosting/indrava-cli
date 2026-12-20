@@ -220,3 +220,29 @@ test("posts list --table: local time, first line, channel count, id", async () =
     ),
   ).toEqual(["time\theadline\tchannels\tid", "2026-12-12 20:00 EST\tHello\t2\tp1"]);
 });
+
+test("a published post with parts still to go out is not done", async () => {
+  const { watch } = await import("#/wait.ts");
+  const at = (partsSent: number) => ({
+    id: "p1",
+    status: "published",
+    targets: [
+      {
+        id: "t1",
+        channelId: "c1",
+        status: "published",
+        delivery: { partsTotal: 4, partsSent, done: partsSent === 4 },
+      },
+    ],
+  });
+  const answers = [at(1), at(1), at(4)];
+  const seen: unknown[] = [];
+  const out = await watch(
+    async () => answers.shift() ?? at(4),
+    { until: "settled", inbox: false, timeout: 5, interval: 1 },
+    (c) => c.targetId && seen.push(c.partsSent),
+  );
+  expect(out.code).toBe(0);
+  expect(answers).toHaveLength(0);
+  expect(seen).toEqual([1, 4]);
+});
