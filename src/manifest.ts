@@ -2,7 +2,7 @@
 // objects. Pure: files are read through `read`, nothing here talks to the API.
 import { createHash } from "node:crypto";
 import { homedir } from "node:os";
-import { dirname, extname, resolve } from "node:path";
+import { dirname, extname, isAbsolute, resolve } from "node:path";
 import { parse, stringify } from "yaml";
 import { seconds, UsageError } from "#/args-error.ts";
 
@@ -101,10 +101,14 @@ const timeOf = (v: unknown): Date | undefined => {
 
 /** A path of the file: relative to it, absolute, or from the home folder. */
 const pathOf = (dir: string, p: string) =>
-  p.startsWith("~/") ? resolve(homedir(), p.slice(2)) : resolve(dir, p);
+  /^~[\\/]/.test(p) ? resolve(homedir(), p.slice(2)) : resolve(dir, p);
 
+/** A local file: absolute (C:\\ or C:/ on Windows too), ./, ../, ~/, or a bare name with an extension. */
 export const isPath = (v: string) =>
-  /^(\.{0,2}\/|~\/)/.test(v) || (!!extname(v) && !/^\w+:/.test(v));
+  isAbsolute(v) ||
+  /^[A-Za-z]:[\\/]/.test(v) ||
+  /^(\.{0,2}|~)[\\/]/.test(v) ||
+  (!!extname(v) && !/^\w{2,}:/.test(v) && !v.startsWith("{"));
 const PICTURE = ["image", "thumbnail"];
 const ICON = ["author", "footer"];
 /** `fn` over every picture address of an embed: image, thumbnail, author and footer icons. */
@@ -374,14 +378,14 @@ export const filesOf = (m: Manifest): { media: string[]; pictures: string[] } =>
     p.embeds.flatMap((e) => {
       const found: string[] = [];
       eachPicture(e, (url) => {
-        if (url.startsWith("/")) found.push(url);
+        if (isAbsolute(url)) found.push(url);
         return url;
       });
       return found;
     }),
   );
   return {
-    media: [...new Set(all.flatMap((p) => p.media.filter((f) => f.startsWith("/"))))],
+    media: [...new Set(all.flatMap((p) => p.media.filter((f) => isAbsolute(f))))],
     pictures: [...new Set(pictures)],
   };
 };
@@ -441,7 +445,6 @@ export function bodyOf(
       },
     ],
     includeBroadcast: true,
-    ...(m.allowDuplicate && { allowDuplicate: true }),
     ...(to.clientId && { clientId: to.clientId }),
     ...(to.test && { testMode: true }),
   };

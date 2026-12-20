@@ -9,6 +9,7 @@ import {
   editOf,
   emptyValues,
   filesOf,
+  isPath,
   keyOf,
   load,
   type Sent,
@@ -318,7 +319,9 @@ parts:
       pictures: {},
     },
   );
-  expect(body.allowDuplicate).toBe(true);
+  // a check refuses it: only the send adds it
+  expect(m.allowDuplicate).toBe(true);
+  expect(body.allowDuplicate).toBeUndefined();
   const [target] = body.targets as { settings: Record<string, unknown> }[];
   expect(target?.settings.confirm).toBe(true);
   expect(target?.settings.blocks).toBeUndefined();
@@ -332,4 +335,25 @@ parts:
   expect(() =>
     load("/w/b.yaml", () => `name: a\ngroup: g\nparts: [{ blocks: [{ type: text, text: hi }] }]`),
   ).toThrow("keyed by its kind");
+});
+
+test("local files are told apart from ids and addresses on Windows too", () => {
+  for (const p of [
+    "./a.png",
+    "a.png",
+    "../m/a.mp4",
+    "~/m/a.png",
+    "C:\\Users\\x\\a.png",
+    "C:/Users/x/a.png",
+    ".\\a.png",
+    "/tmp/a.png",
+  ])
+    expect(isPath(p), p).toBe(true);
+  for (const v of [
+    "med_01abc",
+    "https://a.example/x.png",
+    "{partner.logoUrl}",
+    "attachment://a.png",
+  ])
+    expect(isPath(v), v).toBe(false);
 });

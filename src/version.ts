@@ -1,5 +1,5 @@
 // kept in step with package.json by version.test.ts (the bundle has no package.json to read)
-export const VERSION = "0.3.2";
+export const VERSION = "0.3.3";
 
 /** Whether `latest` is a higher x.y.z than `current`. */
 export const newer = (latest: string, current: string): boolean => {

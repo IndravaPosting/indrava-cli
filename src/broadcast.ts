@@ -443,19 +443,21 @@ export async function broadcast(cmd: Broadcast, apiUrl: string, follow: Follow):
       }),
     );
     const missing = shown.flatMap((s) => s.missing.map((k) => `part ${s.id}: {${k}} has no value`));
-    if (cmd.out) {
-      const width = cmd.mobile ? 390 : 620;
-      const html = page(
-        { name: partner.username ?? "Indrava", picture: partner.avatarUrl },
-        shown,
-        width,
-      );
-      draw(html, cmd.out, width);
-    }
+    const written =
+      cmd.out &&
+      (() => {
+        const width = cmd.mobile ? 390 : 620;
+        const html = page(
+          { name: partner.username ?? "Indrava", picture: partner.avatarUrl },
+          shown,
+          width,
+        );
+        return draw(html, cmd.out, width);
+      })();
     return {
-      data: { partner: key, parts: shown, ...(cmd.out && { file: cmd.out }) },
+      data: { partner: key, parts: shown, ...(written && { file: written }) },
       lines: [
-        ...(cmd.out ? [`Wrote ${cmd.out}`] : [JSON.stringify(shown, null, 2)]),
+        ...(written ? [`Wrote ${written}`] : [JSON.stringify(shown, null, 2)]),
         ...missing.map((x) => `ERROR\t${x}`),
       ],
       ...(missing.length && { code: 1 }),
@@ -483,8 +485,8 @@ export async function broadcast(cmd: Broadcast, apiUrl: string, follow: Follow):
     const body = bodyOf(r.m, r.m.parts, r.to, r.files);
     const { id } = await api<{ id: string }>(apiUrl, "POST", "/posts", {
       ...body,
-      // a new send of the same content on purpose
-      ...(again && { allowDuplicate: true }),
+      // the same content again on purpose (only a send takes it, not a check)
+      ...((again || r.m.allowDuplicate) && { allowDuplicate: true }),
       action: "now",
       idempotencyKey: keyOf(r.m, cmd.test ? "test" : "live", body, again),
     });

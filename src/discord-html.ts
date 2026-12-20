@@ -2,7 +2,7 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { UsageError } from "#/args-error.ts";
 
@@ -282,10 +282,12 @@ const CHROMES = [
 ];
 
 /** Writes the page to `out`: .html as it is, .png as Chrome draws it `width` pixels wide. */
-export function draw(html: string, out: string, width: number): void {
+/** Writes the preview to `to` (HTML, or a PNG through Chrome); answers the absolute path written. */
+export function draw(html: string, to: string, width: number): string {
+  const out = resolve(to);
   if (!/\.png$/i.test(out)) {
     writeFileSync(out, html);
-    return;
+    return out;
   }
   const chrome = CHROMES.find((c) => c && existsSync(c));
   if (!chrome)
@@ -318,4 +320,10 @@ export function draw(html: string, out: string, width: number): void {
   } finally {
     rmSync(file, { force: true });
   }
+  // Chrome can end without writing (a sandbox, a profile lock): say so instead of "Wrote"
+  if (!existsSync(out))
+    throw new UsageError(
+      `Chrome wrote no ${out}; --out preview.html needs no Chrome (or set CHROME_PATH)`,
+    );
+  return out;
 }

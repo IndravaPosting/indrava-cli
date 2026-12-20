@@ -2,6 +2,13 @@
 
 Dates are UTC, the day the version reached npm.
 
+## 0.3.3
+
+- Windows: local files in a broadcast file (`C:\\...`, `C:/...`, `.\\x.png`, bare names) are uploaded like any other path.
+- `allowDuplicate` in a broadcast file goes on the send only, so `plan` no longer refuses it.
+- `preview --out x.png` prints the absolute path written, and fails when Chrome wrote nothing.
+- Card blocks, embeds and edit patches may name a part's file by media id.
+
 ## 0.3.2
 
 - `allowDuplicate: true` in a broadcast file (top level or under `settings`); `--again` sends again even when the same content went out within 24 hours.
