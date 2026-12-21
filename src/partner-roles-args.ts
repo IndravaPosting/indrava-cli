@@ -11,6 +11,7 @@ export type PartnerRoles = {
   variable?: string;
   file?: string;
   default?: boolean;
+  mention?: "everyone" | "here";
   removeVariable?: boolean;
   label?: string;
   json: boolean;
@@ -21,7 +22,7 @@ export const isPartnerRoles = (argv: string[]) => argv[0] === "partners" && argv
 
 const USAGE = {
   list: "indrava partners roles <partner>",
-  set: "indrava partners roles set <partner> <name> <id> [--default] [--label <text>]",
+  set: "indrava partners roles set <partner> <name> <id | --everyone | --here> [--default] [--label <text>]",
   remove: "indrava partners roles remove <partner> <name>",
   import: "indrava partners roles import -f roles.csv   (partner,name,id,default,label)",
   "from-variable":
@@ -45,7 +46,7 @@ export function partnerRolesArgs(argv: string[]): PartnerRoles {
     (verb === "list"
       ? a !== undefined && !b
       : verb === "set"
-        ? !!(a && b && c)
+        ? !!(a && b && (o.everyone || o.here ? !c && !(o.everyone && o.here) : c))
         : verb === "remove"
           ? !!(a && b && !c)
           : verb === "import"
@@ -60,6 +61,7 @@ export function partnerRolesArgs(argv: string[]): PartnerRoles {
       ? { variable: a, role: o.name }
       : { ...(a && { partner: a }), ...(b && { role: b }), ...(c && { id: c }) }),
     ...(o.file && { file: o.file }),
+    ...((o.everyone || o.here) && { mention: o.everyone ? "everyone" : "here" }),
     ...(o.default && { default: true }),
     ...(o["remove-variable"] && { removeVariable: true }),
     ...(o.label && { label: o.label }),
@@ -75,6 +77,8 @@ const read = (args: string[]) =>
       file: { type: "string", short: "f" },
       name: { type: "string" },
       default: { type: "boolean", default: false },
+      everyone: { type: "boolean", default: false },
+      here: { type: "boolean", default: false },
       "remove-variable": { type: "boolean", default: false },
       label: { type: "string" },
       json: { type: "boolean", default: false },

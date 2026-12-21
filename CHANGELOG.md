@@ -2,6 +2,12 @@
 
 Dates are UTC, the day the version reached npm.
 
+## 0.8.0
+
+- `indrava partners roles set <partner> <name> --everyone` (or `--here`) makes a role that pings @everyone / @here; `roles.csv` takes `everyone` / `here` as the id. Needs `@indrava/sdk` 0.6.0.
+- `broadcast plan` lists each partner's pings as `everyone`, `here` or role names, warns where @everyone is not allowed, and lists exclusions (`EXCLUDE Kenji from post (file: partner kenji)`); a partner left out of the post gets no code lines. Files take `exclude` and `pingOverrides` (see the SDK 0.6.0 notes).
+- `indrava partners roles set <partner> <name> "<id1> <id2>"` gives a name several role ids (all ping together); `"ping": ["giveaway|default"]` means the partner's default roles; `{partner.roles}` renders `@everyone` / `@here` for a partner that pings them. Needs `@indrava/sdk` 0.6.0.
+
 ## 0.7.0
 
 - `broadcast plan|preview|send` take `--at <date>` and `--theme <name|auto|none>` (a file's themes are seasonal variants of its base; the output names the theme); `broadcast themes -f file` lists the themes and the days the workspace calendar gives each. Needs `@indrava/sdk` 0.5.0.

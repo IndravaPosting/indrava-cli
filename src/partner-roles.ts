@@ -12,7 +12,7 @@ export async function partnerRoles(cmd: PartnerRoles, apiUrl: string) {
     case "list":
       return listRoles(client, partner);
     case "set":
-      return setRole(client, partner, role, id, {
+      return setRole(client, partner, role, cmd.mention ? { mention: cmd.mention } : id, {
         ...(cmd.default && { default: true }),
         ...(cmd.label && { label: cmd.label }),
       });

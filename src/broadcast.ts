@@ -263,6 +263,17 @@ export async function broadcast(cmd: Broadcast, apiUrl: string, follow: Follow):
         ...s.parts.flatMap((p) =>
           p.failed.map((f) => `FAILED\tpart ${p.part}\t${f.partner}\t${f.error}`),
         ),
+        // a test send pings nobody; the answer says whom it would have
+        ...(s.test
+          ? (s.sends as { partIndex: number; partnerName: string; wouldPing?: string[] }[]).flatMap(
+              (x) =>
+                x.wouldPing?.length
+                  ? [
+                      `would ping: ${x.wouldPing.join(", ")}\tpart ${s.parts[x.partIndex]?.part}\t${x.partnerName}`,
+                    ]
+                  : [],
+            )
+          : []),
         ...s.followLines,
         ...s.later,
         ...links,
