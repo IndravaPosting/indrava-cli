@@ -2,6 +2,10 @@
 
 Dates are UTC, the day the version reached npm.
 
+## 0.10.5 (2026-12-21)
+
+- `campaign create --dry-run`: a held server named by its name or partner key (not only its server key) gets its code as of its release, labelled "minted at release".
+
 ## 0.10.4 (2026-12-21)
 
 - `campaign create --dry-run`: a server sent in a late wave (`--hold`, a standing server hold or the file's) shows its code as of its release, the time the server's answer gives; CODE times are the clock of the zone they name (before: UTC with the zone's name).
