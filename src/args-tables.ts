@@ -46,6 +46,15 @@ export const ALIASES: Record<string, OperationId> = {
   "posts create": "posts.save",
   "posts status": "posts.get",
   "posts approve": "approvals.decide",
+  "codes list": "broadcasts.codes.list",
+  "codes get": "broadcasts.codes.get",
+  "codes revoke": "broadcasts.codes.revoke",
+  "codes extend": "broadcasts.codes.extend",
+  "codes export": "broadcasts.codes.export",
+  "codes leaderboard": "broadcasts.codes.leaderboard",
+  "codes deactivate": "broadcasts.codes.deactivate",
+  "codes seasons": "broadcasts.codes.seasons",
+  "codes seasons set": "broadcasts.codes.saveSeasons",
   "broadcasts groups": "broadcasts.groups.list",
   "broadcasts partners": "broadcasts.partners.list",
   "broadcasts check": "broadcasts.partners.check",
@@ -79,6 +88,12 @@ export const RENAMED: Record<string, string> = {
   group: "groupId",
   channels: "channelIds",
   "cloudflare-token": "apiToken",
+};
+/** Flags of `codes ...` that name a field of the operation. */
+export const CODE_FLAGS: Record<string, string> = {
+  post: "postId",
+  file: "fileName",
+  ends: "endsAt",
 };
 /** --platform names people type for links domain setup. */
 export const PLATFORMS: Record<string, string> = {

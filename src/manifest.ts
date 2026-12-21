@@ -31,6 +31,8 @@ export type Manifest = {
   replies: Reply[];
   values: Obj;
   settings: Obj;
+  /** the discount codes each server gets: the target's settings.codes */
+  codes?: Obj;
   /** sends the same content to a channel again within 24 hours */
   allowDuplicate: boolean;
 };
@@ -43,7 +45,7 @@ const POLL = ["pollOptions", "pollMultiple", "pollDurationMinutes"];
 const WORDS = ["text", "embed", "embeds", "buttons", ...LOOK];
 const KEYS = {
   manifest:
-    "name group testGroup client allowDuplicate parts edits replies vars liveValues settings".split(
+    "name group testGroup client allowDuplicate codes parts edits replies vars liveValues settings".split(
       " ",
     ),
   part: ["id", "media", "delay", "liveValues", "poll", ...WORDS],
@@ -360,6 +362,7 @@ export function load(
     replies,
     values,
     settings,
+    ...(m.codes !== undefined && { codes: object(m.codes, "codes") }),
     allowDuplicate: m.allowDuplicate === true || top.allowDuplicate === true,
   };
 }
@@ -437,6 +440,7 @@ export function bodyOf(
         channelId: to.channelId,
         settings: {
           ...m.settings,
+          ...(m.codes && { codes: { fileName: m.name, ...m.codes } }),
           ...settings,
           ...(Object.keys(m.values).length && { values: m.values }),
           partSettings: sent.map((x) => x.own),
@@ -583,6 +587,8 @@ export function toYaml(post: Sent, group: string, client?: string): string {
     buttons: _b,
     audience: _a,
     confirm: _c,
+    codes,
+    codesAgain: _again,
     ...rest
   } = s as Obj;
   const settings = Object.fromEntries(
@@ -617,6 +623,7 @@ export function toYaml(post: Sent, group: string, client?: string): string {
       name: `post-${post.id.slice(0, 8)}`,
       group,
       ...(client && { client }),
+      ...(isObj(codes) && { codes }),
       ...(isObj(values) && Object.keys(values).length && { liveValues: values }),
       ...(Object.keys(settings).length && { settings }),
       parts,

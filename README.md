@@ -47,6 +47,22 @@ indrava broadcast export  <post-id> > giveaway.yaml
 indrava posts unsend <post-id> --partner acme --part 2   # delete messages from Discord
 ```
 
+Discount codes: a top-level `codes:` key in the file (provider by name, `codePattern`
+`{server.code}{season}{yy}`, `window: { startsAt: send, endsAt: "send + 30d" }`, `persist`, `overrides`)
+mints each server's code before the send; every part may write `{code}`, `{code.url}`,
+`{code.endsAt:R}`. `plan` shows each server's code, window and problems without minting.
+
+```sh
+indrava codes pattern "{server.code}{season}{yy}" --server wolves   # try a pattern
+indrava servers set-code wolves WOLVES                              # {server.code}; groups set-code "Crossly VIP" VIP
+indrava codes list --post <post-id>                                 # also --file, --state, --test true
+indrava codes leaderboard --by group                                # server | group | run | post
+indrava codes revoke <id>   # or: codes extend <id> --ends "send + 7d", codes deactivate --post-id <id>
+indrava codes export --csv
+```
+
+Patterns and window expressions: https://indrava.forumulate.com/docs/rest-api/code-patterns.
+
 The file's format: https://indrava.forumulate.com/help/discord-partner-broadcasts#a-broadcast-as-one-file. Card blocks and their keys: `indrava broadcast schema`, or the
 [REST guide](https://indrava.forumulate.com/docs/rest-api/discord-messages).
 

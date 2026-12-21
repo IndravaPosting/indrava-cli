@@ -13,6 +13,7 @@ import {
   previewTable,
   type Skipped,
 } from "#/channels-connect.ts";
+import { codesTool } from "#/codes.ts";
 import { doctor, setupLinks } from "#/doctor.ts";
 import { cadence, dryRunLine, prepareCsv, readBodies } from "#/import.ts";
 import { buildRequest } from "#/operations.ts";
@@ -493,6 +494,8 @@ async function run(
       const { wait, json } = cmd;
       return broadcast(cmd, apiUrl, (id) => follow(apiUrl, id, "settled", wait, json));
     }
+    case "codes tool":
+      return codesTool(cmd, apiUrl);
     case "posts unsend":
       return unsend(cmd, apiUrl);
     case "posts watch":

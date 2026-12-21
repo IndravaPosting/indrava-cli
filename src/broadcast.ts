@@ -3,6 +3,7 @@ import { existsSync, readFileSync, statSync } from "node:fs";
 import { createInterface } from "node:readline/promises";
 import { UsageError } from "#/args-error.ts";
 import type { Broadcast, Unsend } from "#/broadcast-args.ts";
+import { codeLines, fillCode, suggestCodes } from "#/broadcast-codes.ts";
 import { draw, type File, page, type Shown } from "#/discord-html.ts";
 import {
   bodyOf,
@@ -202,7 +203,10 @@ async function check(apiUrl: string, { m, files, group, to }: Ready) {
         severity: "info",
       });
   }
-  return { servers: plan.servers, problems, errors: problems.filter(isError) };
+  // each server's code, window and discount as the file would mint them (nothing is minted)
+  const codes = await suggestCodes(apiUrl, m, group.id, to.test);
+  problems.push(...codeLines(codes).problems);
+  return { servers: plan.servers, codes, problems, errors: problems.filter(isError) };
 }
 const NO_WAY_BACK =
   "Discord never turns a sent card back into a classic message: keep layout: card (or blocks), or unsend and send again";
@@ -235,6 +239,7 @@ function planLines(r: Ready, c: Awaited<ReturnType<typeof check>>): string[] {
       (x) => `  reply ${x.id}\t${x.at ?? "when you run it"}\tto part ${r.m.parts[x.part]?.id}`,
     ),
     ...c.servers.flatMap((s) => s.skipped.map((x) => `SKIP\t${x.partnerKey}\t${x.reason}`)),
+    ...codeLines(c.codes).lines,
     ...c.problems.map(say),
     c.errors.length ? `${c.errors.length} to fix: nothing would be sent` : "Ready to send",
   ];
@@ -354,6 +359,8 @@ function reply(
     ...x.settings,
     replyToPostId: postId,
     replyPartIndex: x.part,
+    // the post's codes are minted already: a reply mints none
+    codes: undefined,
   });
   const idempotencyKey = keyOf(r.m, `reply-${x.id}`, body, again);
   return api<{ id: string }>(apiUrl, "POST", "/posts", { ...body, ...when, idempotencyKey });
@@ -401,6 +408,7 @@ export async function broadcast(cmd: Broadcast, apiUrl: string, follow: Follow):
       "GET",
       `/broadcasts/partners/by-key/${encodeURIComponent(key)}`,
     );
+    const [suggested] = await suggestCodes(apiUrl, r.m, r.group.id, cmd.test, [partner.id]);
     const roles = r.m.parts.some((p) => p.text.includes("{partner.roles}"));
     const fileOf = async (f: string): Promise<File & { mime: string }> => {
       const x = await api<{ url: string; mime: string; name: string }>(
@@ -430,8 +438,8 @@ export async function broadcast(cmd: Broadcast, apiUrl: string, follow: Follow):
             {
               partnerId: partner.id,
               groupId: r.group.id,
-              text: p.text,
-              partSettings: { ...r.m.settings, ...wire(p, r.files).own },
+              text: fillCode(p.text, suggested),
+              partSettings: fillCode({ ...r.m.settings, ...wire(p, r.files).own }, suggested),
               files: media.map(({ name, mime }) => ({ name, mime })),
               values: r.m.values,
               partnerPings: pings,
@@ -482,7 +490,8 @@ export async function broadcast(cmd: Broadcast, apiUrl: string, follow: Follow):
       };
     const reach = c.servers.reduce((n, s) => n + s.picked.length, 0);
     if (!cmd.test) await ask(`This sends ${r.m.name} to ${reach} real partners.`, cmd.yes);
-    const body = bodyOf(r.m, r.m.parts, r.to, r.files);
+    // --again: a new set of codes under new keys
+    const body = bodyOf(r.m, r.m.parts, r.to, r.files, again ? { codesAgain: true } : {});
     const { id } = await api<{ id: string }>(apiUrl, "POST", "/posts", {
       ...body,
       // the same content again on purpose (only a send takes it, not a check)

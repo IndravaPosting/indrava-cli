@@ -2,6 +2,8 @@ import { expect, test } from "vitest";
 import { parse } from "#/args.ts";
 import { UsageError } from "#/args-error.ts";
 import { groupFor } from "#/broadcast.ts";
+import { codeLines, fillCode } from "#/broadcast-codes.ts";
+import { codesArgs } from "#/codes-args.ts";
 import { markdown, page } from "#/discord-html.ts";
 import {
   bodyOf,
@@ -356,4 +358,52 @@ test("local files are told apart from ids and addresses on Windows too", () => {
     "attachment://a.png",
   ])
     expect(isPath(v), v).toBe(false);
+});
+
+test("a file's codes key goes into the target settings, and not into a reply", () => {
+  const text = `name: n\ngroup: g\ncodes:\n  codePattern: "{server.code}{season}{yy}"\n  window: { startsAt: send, endsAt: "send + 30d" }\nparts:\n  - { id: a, text: "Code {code}" }\n`;
+  const m = load("x.yaml", () => text, {});
+  expect(m.codes).toMatchObject({ codePattern: "{server.code}{season}{yy}" });
+  const to = { channelId: "c1", test: false };
+  const send = bodyOf(m, m.parts, to, { media: {}, pictures: {} }, { codesAgain: true });
+  expect((send.targets as { settings: object }[])[0]?.settings).toMatchObject({
+    codes: { codePattern: "{server.code}{season}{yy}" },
+    codesAgain: true,
+  });
+  const reply = bodyOf(m, m.parts, to, { media: {}, pictures: {} }, { codes: undefined });
+  expect(JSON.stringify(reply)).not.toContain("codePattern");
+  expect(() => load("x.yaml", () => "name: n\ngroup: g\ncodes: 5\nparts: []\n", {})).toThrow(
+    UsageError,
+  );
+});
+
+test("plan lines and preview fill in the suggested code", () => {
+  const s = {
+    serverKey: "wolves",
+    code: "WOLVESWINTER26",
+    window: { startsAt: "2026-12-20T10:00:00Z", endsAt: "2026-12-30T10:00:00Z" },
+    discount: { type: "percent", value: 20 },
+    problems: [{ message: "too long" }],
+  };
+  const { lines, problems } = codeLines([s]);
+  expect(lines[0]).toContain("WOLVESWINTER26");
+  expect(lines[0]).toContain("20%");
+  expect(problems).toEqual([{ message: "codes, wolves: too long", severity: "error" }]);
+  const text = fillCode("{code} {code.discount} {code.endsAt:R} {code|X} {code.url}", s);
+  expect(text).toBe(
+    `WOLVESWINTER26 20% <t:${Math.floor(Date.parse(s.window.endsAt) / 1000)}:R> WOLVESWINTER26 {code.url}`,
+  );
+});
+
+test("servers set-code and codes pattern take their words", () => {
+  expect(codesArgs(["servers", "set-code", "wolves", "wolves"])).toMatchObject({
+    verb: "server-code",
+    code: "WOLVES",
+  });
+  expect(codesArgs(["groups", "set-code", "Crossly VIP", "none"])).toMatchObject({ code: null });
+  expect(() => codesArgs(["servers", "set-code", "wolves"])).toThrow(UsageError);
+  expect(parse(["codes", "pattern", "{yy}", "--server", "w"])).toMatchObject({
+    name: "codes tool",
+    server: "w",
+  });
 });

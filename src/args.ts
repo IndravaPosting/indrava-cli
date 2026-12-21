@@ -3,6 +3,7 @@ import { seconds, UsageError } from "#/args-error.ts";
 import {
   ACTIONS,
   ALIASES,
+  CODE_FLAGS,
   COMMANDS,
   camel,
   kebab,
@@ -16,6 +17,7 @@ import {
 } from "#/args-tables.ts";
 import type { Command, Common, Wait } from "#/args-types.ts";
 import { broadcastArgs, unsendArgs } from "#/broadcast-args.ts";
+import { codesArgs, isCodesTool } from "#/codes-args.ts";
 import { OPERATIONS, type OperationId } from "#/operations.ts";
 import { USAGE } from "#/usage.ts";
 import { hasOffset, resolveAt, type When } from "#/when.ts";
@@ -146,6 +148,10 @@ function generic(argv: string[]): Command | undefined {
       wait = { inbox: false, ...wait, timeout: seconds(t) };
       continue;
     }
+    if (id === "broadcasts.codes.export" && name === "csv") {
+      input.format = "csv";
+      continue;
+    }
     if (name === "skip-blocked") {
       input.skipBlocked = inline === undefined ? true : value(inline);
       continue;
@@ -213,7 +219,10 @@ function generic(argv: string[]): Command | undefined {
       // the form's other values, which a dependent field's options need
       input.settings = { ...(input.settings as object), [name]: next };
     } else {
-      const field = RENAMED[name] ?? camel(name);
+      const field =
+        (id.startsWith("broadcasts.codes.") ? CODE_FLAGS[name] : undefined) ??
+        RENAMED[name] ??
+        camel(name);
       const inQuery = (op.query as readonly string[]).includes(field);
       // a GET takes nothing but its query: a typo must not be dropped in silence
       if (op.method === "GET" && !inQuery) throw new UsageError(`Unknown option: --${name}`);
@@ -311,6 +320,7 @@ export function parse(argv: string[]): Command {
   }
   if (argv[0] === "connect") return connect(argv.slice(1));
   if (argv[0] === "broadcast") return broadcastArgs(argv.slice(1));
+  if (isCodesTool(argv)) return codesArgs(argv);
   if (argv[0] === "posts" && argv[1] === "unsend") return unsendArgs(argv.slice(2));
   if (argv[0] === "channels" && argv[1] === "connect") return connect(argv.slice(2), true);
   if (argv[0] === "--version" || argv[0] === "-v")

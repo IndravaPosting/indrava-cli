@@ -29,12 +29,21 @@ export const USAGE = `indrava <command> [options]
                              --out p.html (or p.png, needs Chrome) [--mobile]
   broadcast send -f x.yaml   send every part, wait for all, schedule the timed edits and replies.
                              [--test] only the test group; [--again] a new post for the same file,
-                             also when the same content went out within 24 hours (allowDuplicate)
+                             also when the same content went out within 24 hours (allowDuplicate);
+                             a file with "codes" mints each server's discount code first, --again
+                             mints a new set (plan shows each server's code, window and problems)
   broadcast diff|apply -f x.yaml <post-id>   what the file changes in a sent post; apply edits it
   broadcast edit|reply -f x.yaml <post-id> [--id n]   run one of the file's edits or replies now
                              all: [--var name=value] over the file's vars, [--yes]
   broadcast export <post-id>   a sent post as such a file
   broadcast schema           every card block and its keys, as the API checks them
+  codes list|get <id>|revoke <id>|extend <id> --ends <when>|deactivate|export [--csv]|leaderboard
+                             list: [--post <id>] [--file <name>] [--state s] [--server key] [--test true]
+                             leaderboard: [--by server|group|run|post]
+  codes pattern "<p>" [--server <key>] [--group <name>] [--at <date>]   one code a pattern gives
+  codes seasons [set -f seasons.json]   the seasons and holidays {season} and {holiday} use
+  servers set-code <key> <CODE|none>    a server's {server.code} (unique across servers and groups)
+  groups set-code <name|id> <CODE|none>   a group's {group.code}
   campaigns list|create -f campaign.json|results <id>
   announcements list|add|update <id>|remove <id>   Slack/Discord channels that get a card
                              when a post is out (needs a key with settings:write)

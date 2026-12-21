@@ -2,6 +2,13 @@
 
 Dates are UTC, the day the version reached npm.
 
+## 0.4.0
+
+- Discount codes in a broadcast file: a top-level `codes:` key (provider by name or id, `codePattern`, `discount`, `window` with `send + 30d`, `expiresAt`, `persist`, `overrides`, `remind`). Each server's code is minted before the send and is `{code}`, `{code.url}`, `{code.endsAt:R}`, `{code.discount}` in every part; `--again` mints a new set, `send --test` mints test codes.
+- `plan` prints each server's suggested code, window, discount and every problem (empty, too long, no `{server.code}`, two servers with one code); `preview` shows the suggested code. Nothing is minted by either.
+- `codes list|get|revoke|extend|deactivate|export [--csv]|leaderboard` (`--post`, `--file`, `--by group|post`), `codes pattern "{server.code}{season}{yy}"`, `codes seasons`.
+- `servers set-code <key> WOLVES` and `groups set-code "Crossly VIP" VIP`: the tokens `{server.code}` and `{group.code}` (unique in the workspace).
+
 ## 0.3.3
 
 - Windows: local files in a broadcast file (`C:\\...`, `C:/...`, `.\\x.png`, bare names) are uploaded like any other path.
