@@ -1,5 +1,6 @@
 import type { Broadcast, Unsend } from "#/broadcast-args.ts";
 import type { CodesTool } from "#/codes-args.ts";
+import type { CodesPrograms } from "#/codes-programs-args.ts";
 import type { OperationId } from "#/operations.ts";
 import type { When } from "#/when.ts";
 
@@ -72,6 +73,7 @@ export type Command = Common &
     | (Broadcast & { name: "broadcast"; wait: Wait })
     | (Unsend & { name: "posts unsend" })
     | CodesTool
+    | CodesPrograms
     | { name: "posts watch"; id: string; wait: Wait }
     | { name: "posts list"; status: string[]; limit?: number; table?: boolean }
     | {

@@ -2,6 +2,18 @@
 
 Dates are UTC, the day the version reached npm.
 
+## 0.5.0
+
+- `servers set-code --from "{value.coupon_code|replace:20$:}" [--group X] [--yes]` renders a code word per server (dry run unless `--yes`, refuses duplicates, saves all or none); `--csv file` takes `serverKey,code` lines. Modifiers `|replace:<regex>:<text>`, `|trimEnd:N`, `|stripDigits` work in patterns and metadata.
+- `broadcast plan` exits 0 when clean, 2 when it found problems, 1 when it could not plan (sign-in, scope, network); `--json` prints the whole plan: `parts`, `partners`, `codes` (server, suggested, pattern, variables, override, metadata, window with `zone`, discount, fallback) and every problem as `{level, code, partner, part, message}`.
+- `plan` prints the timezone next to each code's window, `FALLBACK` for a server that would show the fallback code, the code source the name resolved to (`PROVIDER`) and a WARN when two sources share the name. It needs only `codes:read`.
+- A missing-scope error says `or run \`indrava keys request-scope <scope>\``; `keys request-scope <scope>`asks for it (same as`request-scopes`).
+- `broadcast send --open` prints each message's jump link (`OPEN` lines) and opens the first.
+- `codes list --post <id> --table`: server, partner, group, code, state, ends, redemptions, revenue.
+- `codes programs list|get|set <name> -f program.json|delete <name>`: named code programs; a file says `codes: {program: "<name>"}` and its own fields win over the saved ones.
+- `codes provider-test "<code source>" -f x.yaml [--server <key>]` sends the provider the exact mint body a send would (a test code), prints the answer, then the matching deactivate.
+- `broadcast preview --test --mint` makes the file's codes as test codes and draws the message with the provider's real `{code}`, `{code.url}` and `{code.deal}`.
+
 ## 0.4.1
 
 - `broadcast schema --codes` prints every field of the `codes:` key, as the API checks it.

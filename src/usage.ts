@@ -24,11 +24,11 @@ export const USAGE = `indrava <command> [options]
   broadcasts send-test --group <id> -f message.json
   broadcast plan -f x.yaml   a whole partner broadcast in one file: what it sends, to whom, and
                              everything that would stop it (nothing is sent) [--test]
-  broadcast preview -f x.yaml [--partner <key>]   one partner's messages as JSON, or drawn
+  broadcast preview -f x.yaml [--partner <key>] [--test --mint]   one partner's messages as JSON, or drawn
                              (no --partner: the group's only partner; plan lists the keys):
                              --out p.html (or p.png, needs Chrome) [--mobile]
   broadcast send -f x.yaml   send every part, wait for all, schedule the timed edits and replies.
-                             [--test] only the test group; [--again] a new post for the same file,
+                             [--test] only the test group; [--open] print each message link, open the first; [--again] a new post for the same file,
                              also when the same content went out within 24 hours (allowDuplicate);
                              a file with "codes" mints each server's discount code first, --again
                              mints a new set (plan shows each server's code, window and problems)
@@ -38,12 +38,17 @@ export const USAGE = `indrava <command> [options]
   broadcast export <post-id>   a sent post as such a file
   broadcast schema [--codes]   every card block and its keys, or the "codes" object, as the API checks them
   codes list|get <id>|revoke <id>|extend <id> --ends <when>|deactivate|export [--csv]|leaderboard
-                             list: [--post <id>] [--file <name>] [--group <name>] [--season <s>] [--state s] [--server key] [--test true]
+                             list: [--post <id> [--table]] [--file <name>] [--group <name>] [--season <s>] [--state s] [--server key] [--test true]
                              leaderboard: [--by server|group|run|post|file|season]
   codes pattern "<p>" [--server <key>] [--group <name>] [--partner <key>] [--file <name>] [--at <date>]
                              one code a pattern gives, its variables and a length verdict
+  codes programs list|get <name>|set <name> -f program.json|delete <name>
+                             saved code programs: a file says codes: {program: "<name>"} and its own fields win
+  codes provider-test "<code source>" -f x.yaml [--server <key>]
+                             sends the provider the exact mint a send would (a test code), then the deactivate
   codes seasons [set -f seasons.json]   the seasons and holidays {season} and {holiday} use
   servers set-code <key> <CODE|none>    a server's {server.code} (unique across servers and groups)
+  servers set-code --from "<expr>" [--group X] [--yes] | --csv f   many at once: old -> new per server, dry run unless --yes, all or none
   groups set-code <name|id> <CODE|none>   a group's {group.code}
   campaigns list|create -f campaign.json|results <id>
   announcements list|add|update <id>|remove <id>   Slack/Discord channels that get a card

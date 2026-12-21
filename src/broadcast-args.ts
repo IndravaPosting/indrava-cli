@@ -21,6 +21,10 @@ export type Broadcast = {
   post?: string;
   test: boolean;
   again: boolean;
+  /** send: print each message's jump link and open the first */
+  open: boolean;
+  /** preview --test: make the file's codes as test codes and show them */
+  mint: boolean;
   partner?: string;
   out?: string;
   mobile: boolean;
@@ -60,6 +64,8 @@ export function broadcastArgs(argv: string[]): Broadcast & { name: "broadcast"; 
     vars,
     test: v.test,
     again: v.again,
+    open: v.open,
+    mint: v.mint,
     mobile: v.mobile,
     codes: v.codes,
     json: v.json,
@@ -82,6 +88,8 @@ const read = (args: string[]) =>
       var: { type: "string", multiple: true, default: [] },
       test: { type: "boolean", default: false },
       again: { type: "boolean", default: false },
+      open: { type: "boolean", default: false },
+      mint: { type: "boolean", default: false },
       mobile: { type: "boolean", default: false },
       codes: { type: "boolean", default: false },
       json: { type: "boolean", default: false },

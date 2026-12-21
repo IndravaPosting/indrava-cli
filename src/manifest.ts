@@ -393,12 +393,12 @@ export const filesOf = (m: Manifest): { media: string[]; pictures: string[] } =>
   };
 };
 
-/** `{value.x}` that nothing starts and that has no fallback: it would be sent empty. */
+/** `{value.x}` that nothing starts and that has no fallback: it would be sent empty. One right after a `|` is itself a fallback ({code|{value.coupon_code}}), so it is left alone. */
 export const emptyValues = (m: Manifest): string[] =>
   messages(m).flatMap(({ where, part }) =>
     [
       ...JSON.stringify([part.text, part.embeds, part.buttons, part.look.blocks]).matchAll(
-        /\{value\.([\w-]+)\}/g,
+        /(?<!\|)\{value\.([\w-]+)\}/g,
       ),
     ]
       .filter(([, k]) => !Object.hasOwn(m.values, k as string))

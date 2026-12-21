@@ -2,8 +2,15 @@
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { createInterface } from "node:readline/promises";
 import { UsageError } from "#/args-error.ts";
-import type { Broadcast, Unsend } from "#/broadcast-args.ts";
-import { codeLines, fillCode, suggestCodes } from "#/broadcast-codes.ts";
+import type { Broadcast } from "#/broadcast-args.ts";
+import {
+  codeLines,
+  fillCode,
+  openFirst,
+  planJson,
+  previewCode,
+  suggestCodes,
+} from "#/broadcast-codes.ts";
 import { draw, type File, page, type Shown } from "#/discord-html.ts";
 import {
   bodyOf,
@@ -35,11 +42,17 @@ type Server = {
   picked: string[];
   skipped: { partnerKey: string; reason: string }[];
 };
-type Send = { partIndex: number; status: string; partnerName: string | null; error: string | null };
-type Answer = { data: unknown; lines: string[]; code?: number };
+type Send = {
+  partIndex: number;
+  status: string;
+  partnerName: string | null;
+  error: string | null;
+  jumpUrl?: string | null;
+};
+export type Answer = { data: unknown; lines: string[]; code?: number };
 type Follow = (id: string) => Promise<{ data: unknown; lines: string[]; code: number }>;
 
-async function ask(question: string, yes: boolean): Promise<void> {
+export async function ask(question: string, yes: boolean): Promise<void> {
   if (yes) return;
   if (!process.stdin.isTTY)
     throw new UsageError(`${question}\nNo terminal to ask: add --yes to go ahead`);
@@ -419,7 +432,7 @@ export async function broadcast(cmd: Broadcast, apiUrl: string, follow: Follow):
       "GET",
       `/broadcasts/partners/by-key/${encodeURIComponent(key)}`,
     );
-    const [suggested] = await suggestCodes(apiUrl, r.m, r.group.id, cmd.test, [partner.id]);
+    const suggested = await previewCode(apiUrl, r, partner.id, cmd);
     const roles = r.m.parts.some((p) => p.text.includes("{partner.roles}"));
     const fileOf = async (f: string): Promise<File & { mime: string }> => {
       const x = await api<{ url: string; mime: string; name: string }>(
@@ -494,10 +507,15 @@ export async function broadcast(cmd: Broadcast, apiUrl: string, follow: Follow):
           test: cmd.test,
           group: r.group.name,
           ...c,
+          ...planJson(
+            c,
+            r.m.parts,
+            (r.m.codes as { codePattern?: string } | undefined)?.codePattern,
+          ),
           files: r.files,
         },
         lines,
-        ...(c.errors.length && { code: 1 }),
+        ...(c.errors.length && { code: cmd.verb === "plan" ? 2 : 1 }),
       };
     const reach = c.servers.reduce((n, s) => n + s.picked.length, 0);
     if (!cmd.test) await ask(`This sends ${r.m.name} to ${reach} real partners.`, cmd.yes);
@@ -524,6 +542,7 @@ export async function broadcast(cmd: Broadcast, apiUrl: string, follow: Follow):
       };
     });
     const later = done.code ? [] : await timed(apiUrl, r, id);
+    const links = cmd.open ? openFirst(sends) : [];
     return {
       data: { id, test: cmd.test, parts: perPart, later, exitCode: done.code },
       lines: [
@@ -534,6 +553,7 @@ export async function broadcast(cmd: Broadcast, apiUrl: string, follow: Follow):
         ),
         ...done.lines,
         ...later,
+        ...links,
         "The same file sent again returns this post; --again sends a new one",
       ],
       code: done.code || (perPart.some((p) => p.failed.length) ? 1 : 0),
@@ -594,41 +614,4 @@ export async function broadcast(cmd: Broadcast, apiUrl: string, follow: Follow):
       )),
     );
   return { data: results, ...edited(results) };
-}
-
-type Unsent = { partnerId: string; partIndex: number; status: string; reason?: string };
-/** Deletes a broadcast's messages from Discord: all, some partners' or one part's. */
-export async function unsend(cmd: Unsend, apiUrl: string): Promise<Answer> {
-  const what = [
-    cmd.part ? `part ${cmd.part}` : "every part",
-    cmd.partners.length ? `from ${cmd.partners.join(", ")}` : "from every partner's server",
-  ].join(" ");
-  await ask(`This deletes ${what} of post ${cmd.id}. It cannot be undone.`, cmd.yes);
-  const results = await api<Unsent[]>(
-    apiUrl,
-    "DELETE",
-    `/broadcasts/posts/${encodeURIComponent(cmd.id)}`,
-    {
-      ...(cmd.partners.length && { partnerIds: cmd.partners }),
-      ...(cmd.part && { partIndex: cmd.part - 1 }),
-    },
-  );
-  if (!results.length)
-    throw new UsageError(
-      "Nothing was deleted: the post has no sent message that matches (check the partner keys and the part)",
-    );
-  const failed = results.filter((r) => r.status === "failed");
-  return {
-    data: results,
-    lines: [
-      `${results.filter((r) => r.status === "deleted").length} of ${results.length} messages deleted`,
-      ...results
-        .filter((r) => r.status !== "deleted")
-        .map(
-          (r) =>
-            `${r.status.toUpperCase()}\tpart ${r.partIndex + 1}\t${r.partnerId}\t${r.reason ?? ""}`,
-        ),
-    ],
-    code: failed.length ? 1 : 0,
-  };
 }

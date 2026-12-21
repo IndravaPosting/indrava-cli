@@ -150,6 +150,14 @@ test("mistakes in the file are named", () => {
   expect(
     emptyValues(load("/w/y.yaml", () => `${head}parts: [{ text: "{value.a} {value.b|0}" }]`)),
   ).toEqual(["part 1: {value.a} has no starting value (liveValues) and no fallback"]);
+  expect(
+    emptyValues(
+      load(
+        "/w/y.yaml",
+        () => `${head}parts: [{ text: "{code|{value.coupon_code|NONE}} {code.deal|{value.d}}" }]`,
+      ),
+    ),
+  ).toEqual([]);
 });
 
 test("a test send takes a test group only", () => {
@@ -402,6 +410,12 @@ test("servers set-code and codes pattern take their words", () => {
   });
   expect(codesArgs(["groups", "set-code", "Crossly VIP", "none"])).toMatchObject({ code: null });
   expect(() => codesArgs(["servers", "set-code", "wolves"])).toThrow(UsageError);
+  expect(codesArgs(["servers", "set-code", "--from", "{server.name}", "--yes"])).toMatchObject({
+    verb: "server-codes",
+    from: "{server.name}",
+    dryRun: false,
+  });
+  expect(codesArgs(["servers", "set-code", "--csv", "c.csv"])).toMatchObject({ dryRun: true });
   expect(parse(["codes", "pattern", "{yy}", "--server", "w"])).toMatchObject({
     name: "codes tool",
     server: "w",

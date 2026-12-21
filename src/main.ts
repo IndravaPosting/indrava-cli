@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { helpFor, parse, saveBody, UsageError } from "#/args.ts";
 import { COMMANDS } from "#/args-tables.ts";
 import type { Command, Wait } from "#/args-types.ts";
-import { broadcast, unsend } from "#/broadcast.ts";
+import { broadcast } from "#/broadcast.ts";
 import {
   channelsConnect,
   leftOut,
@@ -14,6 +14,7 @@ import {
   type Skipped,
 } from "#/channels-connect.ts";
 import { codesTool } from "#/codes.ts";
+import { codesPrograms } from "#/codes-programs.ts";
 import { doctor, setupLinks } from "#/doctor.ts";
 import { cadence, dryRunLine, prepareCsv, readBodies } from "#/import.ts";
 import { buildRequest } from "#/operations.ts";
@@ -21,6 +22,7 @@ import { type Channel, channelLabel, type Resolved } from "#/prepare.ts";
 import { confirmTargets, prepared, resolvedLines, upload } from "#/prepared.ts";
 import { cell, clientId, dryRun, readData, rows } from "#/request-helpers.ts";
 import { ApiError, api, credentials, dir, load, login } from "#/session.ts";
+import { unsend } from "#/unsend.ts";
 import { USAGE } from "#/usage.ts";
 import { latestVersion, newer, VERSION } from "#/version.ts";
 import {
@@ -496,6 +498,8 @@ async function run(
     }
     case "codes tool":
       return codesTool(cmd, apiUrl);
+    case "codes programs":
+      return codesPrograms(cmd, apiUrl);
     case "posts unsend":
       return unsend(cmd, apiUrl);
     case "posts watch":
@@ -525,13 +529,15 @@ try {
   const status = e instanceof ApiError ? e.status : undefined;
   // a network failure says where it tried to go: "fetch failed" alone hides a wrong --api-url
   const cause = e instanceof TypeError && (e.cause as { code?: string } | undefined)?.code;
+  const failed = e instanceof ApiError ? e : undefined;
+  const required =
+    status === 403 ? (failed?.data as { required?: string } | undefined)?.required : undefined;
   const message =
-    e instanceof TypeError && e.message === "fetch failed"
+    (e instanceof TypeError && e.message === "fetch failed"
       ? `fetch failed: ${apiUrlFor()}${cause ? ` (${cause})` : ""}`
       : e instanceof Error
         ? e.message
-        : String(e);
-  const failed = e instanceof ApiError ? e : undefined;
+        : String(e)) + (required ? `, or run \`indrava keys request-scope ${required}\`` : "");
   const details = issueLines(failed?.data);
   const data = failed?.data as { issues?: unknown } | undefined;
   console.error(
@@ -547,5 +553,7 @@ try {
   );
   if (usage && !wantsJson) console.error("\nRun `indrava help` for usage.");
   if (!usage && !wantsJson) console.error(`indrava ${VERSION} · ${apiUrlFor()}`);
-  process.exitCode = usage ? 2 : status === 401 ? 3 : 1;
+  // plan: 1 is "could not plan" (sign-in, scope, network), 2 "problems found"
+  const planning = process.argv[2] === "broadcast" && process.argv[3] === "plan";
+  process.exitCode = usage ? 2 : status === 401 && !planning ? 3 : 1;
 }

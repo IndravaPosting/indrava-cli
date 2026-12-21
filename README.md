@@ -50,7 +50,7 @@ indrava posts unsend <post-id> --partner acme --part 2   # delete messages from 
 Discount codes: a top-level `codes:` key in the file (provider by name, `codePattern`
 `{server.code}{season}{yy}`, `window: { startsAt: send, endsAt: "send + 30d" }`, `persist`, `overrides`)
 mints each server's code before the send; every part may write `{code}`, `{code.url}`,
-`{code.endsAt:R}`. `plan` shows each server's code, window and problems without minting.
+`{code.endsAt:R}`. `plan` shows each server's code, window (with its zone) and problems without minting; exit 0 clean, 2 problems, 1 could not plan; `--json` prints the whole plan. `send --test --open` prints each message's link and opens the first. `codes list --post <id> --table` shows a post's codes a server to a line.
 
 ```sh
 indrava codes pattern "{server.code}{season}{yy}" --server wolves   # try a pattern; --partner <key> --file <name> also print a length verdict

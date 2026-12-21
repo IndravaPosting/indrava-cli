@@ -24,6 +24,7 @@ export const ALIASES: Record<string, OperationId> = {
   "members invite-links": "members.inviteLinks.list",
   "members join-requests": "members.joinRequests.list",
   "keys request-scopes": "info.requestScopes",
+  "keys request-scope": "info.requestScopes",
   "keys list": "developers.keys.list",
   "keys create": "developers.keys.create",
   "keys decide-scopes": "developers.keys.decideScopes",
