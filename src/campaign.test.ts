@@ -19,11 +19,12 @@ test("status is one screen: next action, servers, holds, confirmations", () => {
       {
         name: "Wolves",
         state: "sent",
-        pings: ["giveaway"],
+        pings: { pinged: [{ name: "main", roleId: "123" }, "everyone"], pingedActual: [] },
         code: "WOLVES10",
         messageUrl: "https://d/1",
       },
       { name: "Wonderful", state: "failed", lastError: "webhook gone" },
+      { serverKey: "0nh87m4r1z", state: "sent", pings: { pinged: [], pingedActual: ["here"] } },
     ],
     holds: [
       { name: "FlipFlip", until: "2026-12-26T15:00:00Z", onRelease: "send", reason: "ask Sam" },
@@ -31,8 +32,10 @@ test("status is one screen: next action, servers, holds, confirmations", () => {
     confirmations: [{ action: "late-wave:flipflip", dueAt: "2026-12-26T14:00:00Z" }],
   }).join("\n");
   expect(out).toContain("next: late wave at 2026-12-26 10:00 America/New_York");
-  expect(out).toContain("Wolves\tsent\tgiveaway\tWOLVES10\thttps://d/1\t");
-  expect(out).toContain("Wonderful\tfailed\t-\t-\t-\twebhook gone");
+  expect(out).toContain("Wolves\tsent\tmain=123,everyone\tWOLVES10\thttps://d/1\t");
+  expect(out).toContain("Wonderful\tfailed\tnobody\t-\t-\twebhook gone");
+  expect(out).toContain("0nh87m4r1z\tsent\there");
+  expect(out).not.toContain("[object Object]");
   expect(out).toContain(
     "HELD FlipFlip: until 2026-12-26 10:00 America/New_York then send (ask Sam)",
   );

@@ -2,6 +2,11 @@
 
 Dates are UTC, the day the version reached npm.
 
+## 0.10.7 (2026-12-21)
+
+- `campaign status`: PINGS readable (`name=roleId`, `everyone`, `nobody`), SERVER shows the key and its name.
+- `campaign create --test` makes a test campaign (server side): it runs on the file's test group, marked TEST.
+
 ## 0.10.6 (2026-12-21)
 
 - `campaign create --dry-run`: late-wave codes use the server key the API now answers for each hold.

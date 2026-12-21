@@ -14,8 +14,9 @@ import { sdk } from "#/session.ts";
 type Row = {
   name?: string;
   server?: string;
+  serverKey?: string;
   state?: string;
-  pings?: string | string[];
+  pings?: unknown;
   code?: string;
   messageUrl?: string;
   lastError?: string;
@@ -35,6 +36,17 @@ export type Status = {
   confirmations?: Row[];
 };
 
+const pingOf = (p: unknown): string => {
+  if (p == null) return "";
+  if (typeof p !== "object") return String(p);
+  const o = p as Record<string, unknown>;
+  const id = o.roleId ?? o.id;
+  if (id != null) return `${o.name ?? o.role ?? "role"}=${id}`;
+  // the API's { pinged, pingedActual, pingMismatch }: what Discord really pinged wins
+  const [a, b] = [o.pingedActual, o.pinged].map((x) => (Array.isArray(x) ? x : []));
+  return (a?.length ? a : (b ?? [])).map(pingOf).filter(Boolean).join(",");
+};
+
 /** `campaign status` on one screen. */
 export function renderStatus(s: Status, tz = s.timezone ?? "UTC"): string[] {
   const out = [`${s.name ?? "campaign"}  ${s.state}`];
@@ -47,9 +59,9 @@ export function renderStatus(s: Status, tz = s.timezone ?? "UTC"): string[] {
     for (const r of rows)
       out.push(
         [
-          r.name ?? r.server ?? "",
+          [r.serverKey ?? r.server, r.name].filter(Boolean).join(" ") || "?",
           r.state ?? "",
-          [r.pings ?? []].flat().join(",") || "-",
+          [r.pings ?? []].flat().map(pingOf).filter(Boolean).join(",") || "nobody",
           r.code ?? "-",
           r.messageUrl ?? "-",
           r.lastError ?? "",
@@ -58,7 +70,7 @@ export function renderStatus(s: Status, tz = s.timezone ?? "UTC"): string[] {
   }
   for (const h of s.holds ?? [])
     out.push(
-      `HELD ${h.name ?? h.server}: until ${show(h.until, tz)}${h.onRelease ? ` then ${h.onRelease}` : ""}${h.reason ? ` (${h.reason})` : ""}`,
+      `HELD ${h.name ?? h.serverKey ?? h.server}: until ${show(h.until, tz)}${h.onRelease ? ` then ${h.onRelease}` : ""}${h.reason ? ` (${h.reason})` : ""}`,
     );
   for (const c of s.confirmations ?? [])
     out.push(`CONFIRM ${c.action ?? ""}: due ${show(c.dueAt, tz)}`);
