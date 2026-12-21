@@ -103,7 +103,11 @@ export async function createBody(c: CampaignCmd, api: Api, apiUrl: string) {
           at: new Date(at),
           test: o.test,
         });
-        return planOf(r, await checkBroadcast(api, r));
+        // each server's code as it is minted: at the start, a held one at its release
+        const sendAtOf: Record<string, Date> = {};
+        for (const h of (config.holds ?? []) as { server: string; until?: string }[])
+          if (h.until) sendAtOf[h.server] = new Date(h.until);
+        return planOf(r, await checkBroadcast(api, r, { sendAt: new Date(at), sendAtOf }));
       })()
     : undefined;
   if (plan && !plan.ready && !c.dryRun)

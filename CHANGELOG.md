@@ -2,6 +2,10 @@
 
 Dates are UTC, the day the version reached npm.
 
+## 0.10.3 (2026-12-21)
+
+- `campaign create --dry-run`: each CODE line resolves at that server's own send time (the campaign start; a held server its release), so `send`, `{mon}{dd}` and the window match what the real run mints.
+
 ## 0.10.2
 
 - `indrava campaign create -f <broadcast file>` sends the file as `broadcast send` would (parts, pings, codes, themes at send time) to its group at `--at` (`--test`: the test group); each held server gets it later as a wave of its own. `--dry-run` prints the file's plan (as `broadcast plan`), then the start, the end (`ends: default 3d`, or `--ends none` for no end), how many servers send at the start, each hold with its release, and when the start and each late wave are confirmed. A plan with errors is refused before anything is made. Needs `@indrava/sdk` 0.8.1.
