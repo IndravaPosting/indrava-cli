@@ -47,7 +47,7 @@ export const USAGE = `indrava <command> [options]
                              one code a pattern gives, its variables and a length verdict
   partners roles <partner>|set <partner> <name> <id> [--default] [--label t]|remove <partner> <name>|import -f roles.csv|check [--partner <key>] [--probe]|from-variable <var> --name <n> [--remove-variable]
                              a partner's named roles: a post's ping: [name] pings only those
-  campaign create -f <file> [--name n] [--at "tomorrow 6pm"] [--tz zone] [--ends d] [--hold a,b --until d [--on-release send|skip|ask] [--reason t]] [--confirm start,late-waves --lead 1h --timeout 30m --on-timeout hold|send|cancel] [--notify discord:x|email:x|webhook:x] [--spread 10m] [-i]
+  campaign create -f <file> [--name n] [--at "tomorrow 6pm"] [--tz zone] [--ends d|none] [--test] [--dry-run] [--hold a,b --until d [--on-release send|skip|ask] [--reason t]] [--confirm start,late-waves --lead 1h --timeout 30m --on-timeout hold|send|cancel] [--notify discord:x|email:x|webhook:x] [--spread 10m] [-i]
   campaign list|status|timeline|logs|diff|export <c> [--at <date>]   a campaign: one screen of state, next action, per-server table, holds
   campaign move <c> --at d|pause|resume|cancel [--delete-messages] <c>|update <c> -f file [--force]|undo-edit <c> <edit>
   campaign hold <c> <server...> [--until d] [--reason t] [--on-release r]|release <c> <server...> [--now]|add|remove <c> <server...>

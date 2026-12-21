@@ -28,6 +28,7 @@ type Row = {
 };
 export type Status = {
   name?: string;
+  test?: boolean;
   state: string;
   timezone?: string;
   next?: { at?: string; what?: string };
@@ -49,7 +50,7 @@ const pingOf = (p: unknown): string => {
 
 /** `campaign status` on one screen. */
 export function renderStatus(s: Status, tz = s.timezone ?? "UTC"): string[] {
-  const out = [`${s.name ?? "campaign"}  ${s.state}`];
+  const out = [`${s.test ? "TEST " : ""}${s.name ?? "campaign"}  ${s.state}`];
   out.push(
     s.next ? `next: ${s.next.what ?? "-"} at ${show(s.next.at, tz)}` : "next: nothing planned",
   );
@@ -86,6 +87,7 @@ type DryRun = {
   holds?: { server?: string; until?: string; reason?: string; onRelease?: string }[];
   confirmAt?: string | null;
   lateWaves?: { server: string; at?: string; confirmAt?: string | null }[];
+  test?: boolean;
   preview?: unknown;
 };
 
@@ -115,6 +117,9 @@ export function dryRunLines(
       : `ends ${at(m.endsAt)}${m.ends === "default 3d" ? " (default 3d)" : ""}`;
   return [
     `DRY RUN: nothing saved (times in ${zone})`,
+    ...(m.test
+      ? ["TEST campaign: runs for real on the file's test group, never a live partner"]
+      : []),
     ...planned,
     `CAMPAIGN ${String(m.name)} starts ${at(m.startsAt)}, ${ends}`,
     `THEME ${String(m.theme ?? "auto")}`,

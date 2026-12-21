@@ -2,6 +2,10 @@
 
 Dates are UTC, the day the version reached npm.
 
+## 0.10.8 (2026-12-21)
+
+- `campaign create --test` sends `test: true` (the API's new field) and is in `indrava help` (with `--ends none` and `--dry-run`); a test campaign's dry run and `campaign status` say TEST.
+
 ## 0.10.7 (2026-12-21)
 
 - `campaign status`: PINGS readable (`name=roleId`, `everyone`, `nobody`), SERVER shows the key and its name.

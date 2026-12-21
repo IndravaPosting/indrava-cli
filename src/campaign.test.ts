@@ -141,3 +141,13 @@ test("a dry run prints the file's plan, then the campaign: end, holds, confirmat
     "CAMPAIGN giveaway starts 2026-12-24 23:00 UTC, ends: none",
   );
 });
+
+test("a test campaign says so in its dry run and its status", () => {
+  expect(
+    dryRunLines(
+      { dryRun: true, test: true, name: "t", startsAt: "2026-12-22T23:00:00Z" } as never,
+      "UTC",
+    )[1],
+  ).toMatch(/^TEST campaign/);
+  expect(renderStatus({ name: "t", state: "scheduled", test: true })[0]).toMatch(/^TEST t/);
+});

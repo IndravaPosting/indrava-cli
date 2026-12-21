@@ -114,6 +114,7 @@ export async function createBody(c: CampaignCmd, api: Api, apiUrl: string) {
     at,
     tz,
     config,
+    ...(o.test && { test: true }),
     ...(plan && {
       // the theme is picked when it sends (as a send without --at), unless the file names one
       // with the file's timed edits and replies: the server makes them for each post it sends
