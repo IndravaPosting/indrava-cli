@@ -2,6 +2,11 @@
 
 Dates are UTC, the day the version reached npm.
 
+## 0.10.9 (2026-12-21)
+
+- `campaign edit` (every create option, `--dry-run`, a diff, `--version`, `--force`), `campaign unhold`, `campaign export -o`, `campaign promote`, `campaign move --only-start` (moves everything with the start by default); `create`/`edit -f` take an export.
+- Planned confirmations show in `campaign status` before they are asked.
+
 ## 0.10.8 (2026-12-21)
 
 - `campaign create --test` sends `test: true` (the API's new field) and is in `indrava help` (with `--ends none` and `--dry-run`); a test campaign's dry run and `campaign status` say TEST.

@@ -1,9 +1,12 @@
 // indrava campaign: thin; the work is in the API (campaigns.*), reached through the SDK client.
+
+import { writeFileSync } from "node:fs";
 import { UsageError } from "#/args-error.ts";
 import { planLines } from "#/broadcast.ts";
 import { calendar } from "#/calendar.ts";
 import { type CampaignCmd, list, type Result, show, when, zoneOf } from "#/campaign-args.ts";
 import { create, fileOf, minutes, serverKeys } from "#/campaign-create.ts";
+import { diffLines, editBody } from "#/campaign-edit.ts";
 import { interactive } from "#/campaign-interactive.ts";
 import { loadPresets, presetOf, writePresets } from "#/campaign-presets.ts";
 import { complete, completion } from "#/complete.ts";
@@ -207,12 +210,31 @@ export async function campaign(c: CampaignCmd, apiUrl: string): Promise<Result> 
       return json(await k.timeline(id));
     case "logs":
       return json(await k.logs(id));
-    case "export":
-      return json(await k.export(id));
+    case "export": {
+      const out = json(await k.export(id));
+      if (!o.output) return out;
+      writeFileSync(o.output, `${out.lines[0]}\n`);
+      return { data: out.data, lines: [`wrote ${o.output}`] };
+    }
+    case "edit": {
+      const r = await k.edit(id, await editBody(c, api, apiUrl));
+      return { data: r, lines: diffLines(r) };
+    }
+    case "unhold": {
+      const r = await k.unhold(id, await keys(), { ...w });
+      return { data: r, lines: diffLines(r) };
+    }
+    case "promote":
+      return json(await k.promote(id, { ...w, name: o.name, tz, at: when(o.at, tz) as string }));
     case "diff":
       return json(await k.diff(id, fileOf(o.file as string)));
     case "move":
-      return json(await k.move(id, when(o.at, tz) as string, { ...w }));
+      return json(
+        await k.move(id, when(o.at, tz) as string, {
+          ...w,
+          onlyStart: o["only-start"] || undefined,
+        }),
+      );
     case "pause":
       return json(await k.pause(id, { ...w }));
     case "resume":

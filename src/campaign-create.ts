@@ -45,26 +45,13 @@ export const finder = (api: Api) => async (text: string) =>
 export const serverKeys = (api: Api, words: string[]) =>
   resolveServers(words, finder(api), loadPresets().aliases);
 
-/** The body of `POST /campaigns` from the file, the flags and the preset, and the notify words. */
-export async function createBody(c: CampaignCmd, api: Api, apiUrl: string) {
-  const o = c.o;
-  if (o.preset) applyPreset(o, o.preset, loadPresets());
-  const path = o.file as string;
-  const file = fileOf(path);
-  const block = (file.campaign ?? {}) as CampaignBlock;
-  const tz = o.tz ?? block.tz ?? zoneOf();
-  const at = when(o.at ?? block.at, tz);
-  if (!at)
-    throw new UsageError(
-      'A campaign needs a start: --at "tomorrow 6pm" (or `at` in its campaign block)',
-    );
-  const config = campaignConfig(block, new Date(at));
-  if (o.ends === "none") config.lengthHours = null;
-  else if (o.ends)
-    config.lengthHours = Math.max(
-      1,
-      Math.ceil((+new Date(when(o.ends, tz) as string) - +new Date(at)) / 3_600_000),
-    );
+/** A file `campaign export` wrote: `create`'s input itself, not a broadcast file. */
+export const isExport = (f: Record<string, unknown>) =>
+  !!f.config && typeof f.at === "string" && typeof f.file === "object";
+
+/** --hold, --confirm and --spread as the API's holds, confirm and spread. */
+export async function flagSettings(o: CampaignCmd["o"], api: Api, tz: string) {
+  const out: Record<string, unknown> = {};
   const names: Record<string, string> = {};
   if (o.hold) {
     const until = when(o.until, tz);
@@ -73,7 +60,7 @@ export async function createBody(c: CampaignCmd, api: Api, apiUrl: string) {
       const k = await serverKeys(api, [w]);
       if (k.length === 1) names[k[0] as string] = w;
     }
-    config.holds = (await serverKeys(api, list(o.hold) ?? [])).map((server) => ({
+    out.holds = (await serverKeys(api, list(o.hold) ?? [])).map((server) => ({
       server,
       ...(until && { until }),
       ...(o["on-release"] && { onRelease: o["on-release"] }),
@@ -82,40 +69,42 @@ export async function createBody(c: CampaignCmd, api: Api, apiUrl: string) {
   }
   if (o.confirm) {
     const before = list(o.confirm) ?? [];
-    config.confirm = {
+    out.confirm = {
       before:
         before.length === 1 && ["all", "none"].includes(before[0] as string) ? before[0] : before,
       ...(o.lead && { lead: o.lead }),
       ...(o.timeout && { timeout: o.timeout }),
       ...(o["on-timeout"] && { onTimeout: o["on-timeout"] }),
+      ...(o.by && { by: o.by }),
     };
   }
   if (o.spread)
-    config.spread = {
+    out.spread = {
       minutes: minutes(o.spread, "--spread"),
       ...(o["spread-order"] && { order: o["spread-order"] }),
     };
-  const notify = [...(block.notify ?? []), ...(o.notify ?? [])].map(destination);
-  // a broadcast file (parts and a group) goes out as `broadcast send` would send it, prepared here
-  const plan = Array.isArray(file.parts)
-    ? await (async () => {
-        const r = await prepareBroadcast(api, broadcastHost(apiUrl), path, {
-          at: new Date(at),
-          test: o.test,
-        });
-        return planOf(r, await checkBroadcast(api, r, { sendAt: new Date(at) }));
-      })()
-    : undefined;
-  if (plan && !plan.ready && !c.dryRun)
+  return { settings: out, names };
+}
+
+/** A broadcast file (parts and a group) goes out as `broadcast send` would send it, prepared here. */
+export async function preparePost(
+  c: CampaignCmd,
+  api: Api,
+  apiUrl: string,
+  file: Record<string, unknown>,
+  at: string,
+) {
+  if (!Array.isArray(file.parts)) return {};
+  const r = await prepareBroadcast(api, broadcastHost(apiUrl), c.o.file as string, {
+    at: new Date(at),
+    test: c.o.test,
+  });
+  const plan = planOf(r, await checkBroadcast(api, r, { sendAt: new Date(at) }));
+  if (!plan.ready && !c.dryRun)
     throw new UsageError(planLines(plan.prepared, plan.check).join("\n"));
-  const body = {
-    file,
-    name: o.name ?? block.name ?? basename(path).replace(/\.\w+$/, ""),
-    at,
-    tz,
-    config,
-    ...(o.test && { test: true }),
-    ...(plan && {
+  return {
+    plan,
+    extra: {
       // the theme is picked when it sends (as a send without --at), unless the file names one
       // with the file's timed edits and replies: the server makes them for each post it sends
       post: sendBody(
@@ -124,7 +113,48 @@ export async function createBody(c: CampaignCmd, api: Api, apiUrl: string) {
         { later: true },
       ),
       ...(plan.prepared.to.clientId && { clientId: plan.prepared.to.clientId }),
-    }),
+    },
+  };
+}
+
+/** The body of `POST /campaigns` from the file, the flags and the preset, and the notify words. */
+export async function createBody(c: CampaignCmd, api: Api, apiUrl: string) {
+  const o = c.o;
+  if (o.preset) applyPreset(o, o.preset, loadPresets());
+  const path = o.file as string;
+  const file = fileOf(path);
+  const exported = isExport(file);
+  const block = (exported ? {} : (file.campaign ?? {})) as CampaignBlock;
+  const tz = o.tz ?? (exported ? (file.tz as string) : block.tz) ?? zoneOf();
+  const at = o.at ? when(o.at, tz) : exported ? (file.at as string) : when(block.at, tz);
+  if (!at)
+    throw new UsageError(
+      'A campaign needs a start: --at "tomorrow 6pm" (or `at` in its campaign block)',
+    );
+  const config = exported ? { ...(file.config as object) } : campaignConfig(block, new Date(at));
+  if (o.ends === "none") config.lengthHours = null;
+  else if (o.ends)
+    config.lengthHours = Math.max(
+      1,
+      Math.ceil((+new Date(when(o.ends, tz) as string) - +new Date(at)) / 3_600_000),
+    );
+  const { settings, names } = await flagSettings(o, api, tz);
+  Object.assign(config, settings);
+  const notify = [...(block.notify ?? []), ...(o.notify ?? [])].map(destination);
+  // an export carries its prepared post already
+  const { plan, extra } = exported ? {} : await preparePost(c, api, apiUrl, file, at);
+  const body = {
+    ...(exported && { ...file, version: undefined }),
+    file: exported ? (file.file as Record<string, unknown>) : file,
+    name:
+      o.name ??
+      (exported ? (file.name as string) : block.name) ??
+      basename(path).replace(/\.\w+$/, ""),
+    at,
+    tz,
+    config,
+    ...(o.test && { test: true }),
+    ...extra,
   };
   return { body, notify, plan, names };
 }
