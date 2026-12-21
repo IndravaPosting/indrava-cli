@@ -1675,7 +1675,7 @@ export type Operations = {
   /** Add servers to a campaign */
   "campaign.add": { input: ({ id: string }) & ({ servers: (string)[]; dryRun?: boolean }); output: Record<string, unknown> };
   /** Cancel a campaign */
-  "campaign.cancel": { input: ({ id: string }) & ({ deleteMessages?: boolean; dryRun?: boolean }); output: ({ dryRun: true; id: string } & Record<string, unknown>) | { id: string; state: string } };
+  "campaign.cancel": { input: ({ id: string }) & ({ deleteMessages?: boolean; dryRun?: boolean }); output: ({ dryRun: true; id: string } & Record<string, unknown>) | { id: string; state: string; removedPosts: (string)[]; deleted: (Record<string, unknown>)[] } };
   /** Run a campaign again at a new time */
   "campaign.clone": { input: ({ id: string }) & ({ at: string; name?: string; tz?: string; dryRun?: boolean }); output: Record<string, unknown> };
   /** Confirm a campaign step */
