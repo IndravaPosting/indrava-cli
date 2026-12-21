@@ -1,8 +1,9 @@
+import type { When } from "@indrava/sdk";
 import type { Broadcast, Unsend } from "#/broadcast-args.ts";
 import type { CodesTool } from "#/codes-args.ts";
 import type { CodesPrograms } from "#/codes-programs-args.ts";
 import type { OperationId } from "#/operations.ts";
-import type { When } from "#/when.ts";
+import type { PartnerRoles } from "#/partner-roles-args.ts";
 
 // dryRun: print the request a write would send instead of sending it
 // yes: --yes, skips the confirmation of a publish to many (or "all") channels
@@ -74,6 +75,7 @@ export type Command = Common &
     | (Unsend & { name: "posts unsend" })
     | CodesTool
     | CodesPrograms
+    | PartnerRoles
     | { name: "posts watch"; id: string; wait: Wait }
     | { name: "posts list"; status: string[]; limit?: number; table?: boolean }
     | {

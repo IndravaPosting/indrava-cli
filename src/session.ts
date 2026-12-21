@@ -1,21 +1,15 @@
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline/promises";
+import { type Client, createClient, IndravaError } from "@indrava/sdk";
 import { UsageError } from "#/args.ts";
 import type { Command } from "#/args-types.ts";
-import { retrying } from "#/retry.ts";
 import { store } from "#/store.ts";
 
-export class ApiError extends Error {
-  status: number;
-  // the API's error `data` (validation `issues` and the like) and the address called
-  data?: unknown;
-  url?: string;
+/** An error the CLI raises itself (or an OAuth endpoint's): the API's own are `IndravaError`. */
+export class ApiError extends IndravaError {
   constructor(status: number, message: string, data?: unknown, url?: string) {
-    super(message);
-    this.status = status;
-    this.data = data;
-    this.url = url;
+    super(status, { message, data }, url);
   }
 }
 
@@ -145,6 +139,16 @@ export async function bearer(): Promise<string> {
   return next.accessToken ?? "";
 }
 
+/** The SDK client with the CLI's sign-in, its marker header and a line on stderr when rate limited. */
+export const sdk = (apiUrl: string): Client =>
+  createClient({
+    baseUrl: apiUrl,
+    token: bearer,
+    // posts made here are marked as made with the CLI
+    headers: { "x-indrava-client": "cli" },
+    onRetry: (line) => console.error(line),
+  });
+
 export async function api<T>(
   apiUrl: string,
   method: string,
@@ -152,20 +156,6 @@ export async function api<T>(
   body?: unknown,
   headers: Record<string, string> = {},
 ): Promise<T> {
-  const send = async () =>
-    fetch(`${apiUrl}/api/v1${path}`, {
-      method,
-      headers: {
-        authorization: `Bearer ${await bearer()}`,
-        // posts made here are marked as made with the CLI
-        "x-indrava-client": "cli",
-        ...(body ? { "content-type": "application/json" } : {}),
-        ...headers,
-      },
-      ...(body ? { body: typeof body === "string" ? body : JSON.stringify(body) } : {}),
-    });
-  // a gateway hiccup is retried where sending twice changes nothing: reads, dry runs, validate
-  const text = typeof body === "string" ? body : JSON.stringify(body ?? {});
-  const safe = method === "GET" || /"dryRun":\s*true/.test(text) || path.endsWith("/validate");
-  return json<T>(await retrying(send, safe));
+  // an empty answer is `{}` here: callers read it as an object
+  return ((await sdk(apiUrl).request<T>(method, path, body, headers)) ?? {}) as T;
 }

@@ -2,6 +2,20 @@
 import "#/temporal.ts";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import {
+  type Channel,
+  cadence,
+  channelLabel,
+  dryRunLine,
+  finalSummary,
+  IndravaError,
+  InputError,
+  type Resolved,
+  readBodies,
+  resolveAt,
+  showAt,
+  type When,
+} from "@indrava/sdk";
 import { helpFor, parse, saveBody, UsageError } from "#/args.ts";
 import { COMMANDS } from "#/args-tables.ts";
 import type { Command, Wait } from "#/args-types.ts";
@@ -16,24 +30,16 @@ import {
 import { codesTool } from "#/codes.ts";
 import { codesPrograms } from "#/codes-programs.ts";
 import { doctor, setupLinks } from "#/doctor.ts";
-import { cadence, dryRunLine, prepareCsv, readBodies } from "#/import.ts";
+import { prepareCsv } from "#/import.ts";
 import { buildRequest } from "#/operations.ts";
-import { type Channel, channelLabel, type Resolved } from "#/prepare.ts";
+import { partnerRoles } from "#/partner-roles.ts";
 import { confirmTargets, prepared, resolvedLines, upload } from "#/prepared.ts";
 import { cell, clientId, dryRun, readData, rows } from "#/request-helpers.ts";
-import { ApiError, api, credentials, dir, load, login } from "#/session.ts";
+import { ApiError, api, credentials, dir, load, login, sdk } from "#/session.ts";
 import { unsend } from "#/unsend.ts";
 import { USAGE } from "#/usage.ts";
 import { latestVersion, newer, VERSION } from "#/version.ts";
-import {
-  finalSummary,
-  issueLines,
-  listTable,
-  scheduledLines,
-  type Post as Watched,
-  watch,
-} from "#/wait.ts";
-import { resolveAt, showAt, type When } from "#/when.ts";
+import { issueLines, listTable, scheduledLines } from "#/wait.ts";
 
 type Post = {
   id: string;
@@ -53,7 +59,7 @@ async function atFor(apiUrl: string, w: When) {
   try {
     return resolveAt(w, w.zone ?? (await workspaceZone(apiUrl)));
   } catch (e) {
-    if (e instanceof ApiError) throw e;
+    if (e instanceof IndravaError) throw e;
     throw new UsageError((e as Error).message);
   }
 }
@@ -73,8 +79,8 @@ async function follow(
   wait: Wait,
   asJson: boolean,
 ) {
-  const outcome = await watch(
-    () => api<Watched>(apiUrl, "GET", `/posts/${encodeURIComponent(id)}`),
+  const outcome = await sdk(apiUrl).watchPost(
+    id,
     { until, ...wait },
     // with --json, stdout is the one final object; each change goes to stderr as NDJSON
     (c) =>
@@ -500,6 +506,8 @@ async function run(
       return codesTool(cmd, apiUrl);
     case "codes programs":
       return codesPrograms(cmd, apiUrl);
+    case "partners roles":
+      return partnerRoles(cmd, apiUrl);
     case "posts unsend":
       return unsend(cmd, apiUrl);
     case "posts watch":
@@ -525,11 +533,11 @@ try {
   if (cmd.json || lines.length) console.log(cmd.json ? JSON.stringify(data) : lines.join("\n"));
   if (code) process.exitCode = code;
 } catch (e) {
-  const usage = e instanceof UsageError;
-  const status = e instanceof ApiError ? e.status : undefined;
+  const usage = e instanceof UsageError || e instanceof InputError;
+  const status = e instanceof IndravaError ? e.status : undefined;
   // a network failure says where it tried to go: "fetch failed" alone hides a wrong --api-url
   const cause = e instanceof TypeError && (e.cause as { code?: string } | undefined)?.code;
-  const failed = e instanceof ApiError ? e : undefined;
+  const failed = e instanceof IndravaError ? e : undefined;
   const required =
     status === 403 ? (failed?.data as { required?: string } | undefined)?.required : undefined;
   const message =

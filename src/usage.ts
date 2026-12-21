@@ -42,6 +42,8 @@ export const USAGE = `indrava <command> [options]
                              leaderboard: [--by server|group|run|post|file|season]
   codes pattern "<p>" [--server <key>] [--group <name>] [--partner <key>] [--file <name>] [--at <date>]
                              one code a pattern gives, its variables and a length verdict
+  partners roles <partner>|set <partner> <name> <id> [--default] [--label t]|remove <partner> <name>|import -f roles.csv|from-variable <var> --name <n>
+                             a partner's named roles: a post's ping: [name] pings only those
   codes programs list|get <name>|set <name> -f program.json|delete <name>
                              saved code programs: a file says codes: {program: "<name>"} and its own fields win
   codes provider-test "<code source>" -f x.yaml [--server <key>]

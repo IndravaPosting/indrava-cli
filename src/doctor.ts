@@ -1,10 +1,10 @@
+import type { Channel, Resolved } from "@indrava/sdk";
 import { UsageError } from "#/args.ts";
 import type { SetupLinks } from "#/args-types.ts";
 import { previewTable } from "#/channels-connect.ts";
-import { type Channel, type Resolved, resolveChannels } from "#/prepare.ts";
 import { resolvedLines } from "#/prepared.ts";
 import { dryRun } from "#/request-helpers.ts";
-import { api, load } from "#/session.ts";
+import { api, load, sdk } from "#/session.ts";
 import { VERSION } from "#/version.ts";
 
 /** Where the API address came from, for doctor. */
@@ -71,7 +71,7 @@ export async function doctor(apiUrl: string, flag?: string) {
 export async function setupLinks(cmd: SetupLinks & { dryRun?: boolean }, apiUrl: string) {
   const resolved: Resolved = new Map();
   const ids = cmd.channels.length
-    ? await resolveChannels(cmd.channels, (p) => api(apiUrl, "GET", p), resolved)
+    ? await sdk(apiUrl).resolveChannels(cmd.channels, { resolved })
     : undefined;
   const targets = ids ? { channelIds: ids } : "all";
   const settings =

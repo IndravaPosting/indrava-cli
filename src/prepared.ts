@@ -1,10 +1,10 @@
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { mkdirSync, openAsBlob, readFileSync, writeFileSync } from "node:fs";
+import { basename, join } from "node:path";
 import { createInterface } from "node:readline/promises";
+import { type Channel, IndravaError, needsConfirm, prepare, type Resolved } from "@indrava/sdk";
 import { UsageError } from "#/args.ts";
-import { type Channel, needsConfirm, prepare, type Resolved, sha256 } from "#/prepare.ts";
-import { api, bearer, dir } from "#/session.ts";
-import { resumableUpload } from "#/upload.ts";
+import { isFile, sha256 } from "#/prepare.ts";
+import { api, dir, sdk } from "#/session.ts";
 
 const mediaCache = join(dir, "media.json");
 /**
@@ -36,12 +36,16 @@ export async function upload(apiUrl: string, file: string, cache: boolean): Prom
     );
     if (still) return known;
   }
-  const id = await resumableUpload(file, {
-    base: apiUrl,
-    bearer,
-    resume: read()[`upload ${key}`],
-    started: (uploadId) => remember(`upload ${key}`, uploadId),
-  });
+  const { id } = await sdk(apiUrl)
+    .uploadFile(await openAsBlob(file), {
+      name: basename(file),
+      resume: read()[`upload ${key}`],
+      onStarted: (uploadId) => remember(`upload ${key}`, uploadId),
+    })
+    // an upload that fails is a plain failure here, not the API's 401/403 (exit 3, scope hint)
+    .catch((e) => {
+      throw e instanceof IndravaError ? new Error(e.message) : e;
+    });
   remember(`upload ${key}`);
   if (cache) remember(key, id);
   return id;
@@ -53,13 +57,18 @@ export const prepared = (
   body: Record<string, unknown>,
   dry?: boolean,
   resolved?: Resolved,
-) =>
-  prepare(
+) => {
+  const client = sdk(apiUrl);
+  return prepare(
     body,
-    (path) => api(apiUrl, "GET", path),
-    dry ? undefined : (file) => upload(apiUrl, file, true),
+    {
+      channels: () => client.channels.list({ status: "active" }),
+      sets: () => client.channelSets.list(),
+    },
+    { isFile, ...(!dry && { upload: (file: string) => upload(apiUrl, file, true) }) },
     resolved,
   );
+};
 
 /** What each --channel word became, a line each (stderr for people, `resolved` in --json). */
 export const resolvedLines = (resolved: Resolved) =>

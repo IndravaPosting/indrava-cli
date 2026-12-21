@@ -2,6 +2,12 @@
 
 Dates are UTC, the day the version reached npm.
 
+## 0.6.0
+
+- Built on `@indrava/sdk` 0.3.0: broadcast files (plan, preview, send, diff, apply, edit, reply, unsend, export), codes helpers, uploads, waits and channel words are SDK functions the CLI calls, so the CLI and the SDK answer the same.
+- `partners roles <partner>` lists a partner's named roles; `partners roles set <partner> <name> <id> [--default] [--label ..]`, `remove`, `import -f roles.csv` (partner,name,id,default,label) and `from-variable <variable> --name <name>`.
+- Broadcast files take `ping` (default, none, names, `a|b` chains, here, everyone) on the post and per part, and `pingOverrides` by group, partner, server or tag. `plan` prints a `PING` line per part and partner and warns about a name a partner lacks, an unknown name, a role the check found missing or not mentionable, and a part that pings twice; `--json` has `pings`.
+
 ## 0.5.0
 
 - `servers set-code --from "{value.coupon_code|replace:20$:}" [--group X] [--yes]` renders a code word per server (dry run unless `--yes`, refuses duplicates, saves all or none); `--csv file` takes `serverKey,code` lines. Modifiers `|replace:<regex>:<text>`, `|trimEnd:N`, `|stripDigits` work in patterns and metadata.

@@ -1,4 +1,5 @@
 import { parseArgs } from "node:util";
+import { hasOffset, resolveAt, type When } from "@indrava/sdk";
 import { seconds, UsageError } from "#/args-error.ts";
 import {
   ACTIONS,
@@ -20,8 +21,8 @@ import { broadcastArgs, unsendArgs } from "#/broadcast-args.ts";
 import { codesArgs, isCodesTool } from "#/codes-args.ts";
 import { codesProgramsArgs, isCodesPrograms } from "#/codes-programs-args.ts";
 import { OPERATIONS, type OperationId } from "#/operations.ts";
+import { isPartnerRoles, partnerRolesArgs } from "#/partner-roles-args.ts";
 import { USAGE } from "#/usage.ts";
-import { hasOffset, resolveAt, type When } from "#/when.ts";
 
 export { UsageError };
 
@@ -322,6 +323,7 @@ export function parse(argv: string[]): Command {
   if (argv[0] === "connect") return connect(argv.slice(1));
   if (argv[0] === "broadcast") return broadcastArgs(argv.slice(1));
   if (isCodesPrograms(argv)) return codesProgramsArgs(argv);
+  if (isPartnerRoles(argv)) return partnerRolesArgs(argv);
   if (isCodesTool(argv)) return codesArgs(argv);
   if (argv[0] === "posts" && argv[1] === "unsend") return unsendArgs(argv.slice(2));
   if (argv[0] === "channels" && argv[1] === "connect") return connect(argv.slice(2), true);
