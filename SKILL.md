@@ -75,7 +75,7 @@ run it first, and stop if a scope you need is missing.
     indrava codes list --post <id> --table        # a post's codes, a server to a line
     indrava keys request-scope codes:manage       # ask for a scope the key lacks
     indrava codes pattern "{server.code}{season}{yy}" [--server <key>] [--at <date>]   # try a pattern (--partner <key> --file <name>: variables and a length verdict); `broadcast schema --codes` lists every `codes:` field
-    indrava servers set-code <key> WOLVES | indrava groups set-code "<group>" VIP      # {server.code}, {group.code}
+    indrava servers set-code --from "<rule>" [--only-missing] [--set key=CODE] --yes (or --csv f; --json) | indrava servers set-code <key> WOLVES | indrava groups set-code "<group>" VIP      # {server.code}, {group.code}
     indrava codes list [--post <id>] [--file <name>] [--group <name>] [--season <s>] [--state active] | get|revoke|extend <id> --ends "send + 7d"
     indrava codes leaderboard --by server|group|run|post|file|season | codes export --csv | codes seasons
 

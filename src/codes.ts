@@ -23,7 +23,9 @@ export async function codesTool(cmd: CodesTool, apiUrl: string): Promise<CodesAn
           ? { from: cmd.from }
           : { codes: parseServerCodes(readFileSync(cmd.csv as string, "utf8"), cmd.csv) }),
         group: cmd.group,
-        dryRun: cmd.dryRun,
+        dryRun: cmd.dryRun || !cmd.yes,
+        onlyMissing: cmd.onlyMissing,
+        set: cmd.set,
       });
     case "server-code":
       return setServerCode(client, cmd.target, cmd.code ?? null);

@@ -32,7 +32,10 @@ test("servers set-code and codes pattern take their words", () => {
     from: "{server.name}",
     dryRun: false,
   });
-  expect(codesArgs(["servers", "set-code", "--csv", "c.csv"])).toMatchObject({ dryRun: true });
+  expect(codesArgs(["servers", "set-code", "--csv", "c.csv"])).toMatchObject({
+    dryRun: false,
+    yes: false,
+  });
   expect(parse(["codes", "pattern", "{yy}", "--server", "w"])).toMatchObject({
     name: "codes tool",
     server: "w",

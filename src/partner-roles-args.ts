@@ -11,6 +11,7 @@ export type PartnerRoles = {
   variable?: string;
   file?: string;
   default?: boolean;
+  removeVariable?: boolean;
   label?: string;
   json: boolean;
   apiUrl?: string;
@@ -23,7 +24,8 @@ const USAGE = {
   set: "indrava partners roles set <partner> <name> <id> [--default] [--label <text>]",
   remove: "indrava partners roles remove <partner> <name>",
   import: "indrava partners roles import -f roles.csv   (partner,name,id,default,label)",
-  "from-variable": "indrava partners roles from-variable <variable> --name <name> [--default]",
+  "from-variable":
+    "indrava partners roles from-variable <variable> --name <name> [--default] [--remove-variable]",
 } as const;
 
 export function partnerRolesArgs(argv: string[]): PartnerRoles {
@@ -59,6 +61,7 @@ export function partnerRolesArgs(argv: string[]): PartnerRoles {
       : { ...(a && { partner: a }), ...(b && { role: b }), ...(c && { id: c }) }),
     ...(o.file && { file: o.file }),
     ...(o.default && { default: true }),
+    ...(o["remove-variable"] && { removeVariable: true }),
     ...(o.label && { label: o.label }),
     ...(o["api-url"] && { apiUrl: o["api-url"] }),
   };
@@ -72,6 +75,7 @@ const read = (args: string[]) =>
       file: { type: "string", short: "f" },
       name: { type: "string" },
       default: { type: "boolean", default: false },
+      "remove-variable": { type: "boolean", default: false },
       label: { type: "string" },
       json: { type: "boolean", default: false },
       "api-url": { type: "string" },

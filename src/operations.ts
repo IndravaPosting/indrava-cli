@@ -1458,7 +1458,7 @@ export type Operations = {
   /** Delete a broadcast partner */
   "broadcasts.partners.remove": { input: ({ id: string }); output: { ok: true } };
   /** Make a named role of every partner from a variable */
-  "broadcasts.partners.roles.fromVariable": { input: ({ variable: string; name: string; ids?: (string)[]; default?: boolean }); output: { set: (string)[]; skipped: (string)[] } };
+  "broadcasts.partners.roles.fromVariable": { input: ({ variable: string; name: string; ids?: (string)[]; default?: boolean; removeVariable?: boolean }); output: { set: (string)[]; skipped: (string)[] } };
   /** Set one named role of a partner */
   "broadcasts.partners.roles.put": { input: ({ partnerId: string; name: string }) & ({ id: string; default?: boolean; label?: string }); output: { roles: ({ name: string; id?: string; default?: boolean; label?: string })[] } };
   /** Remove one named role of a partner */

@@ -28,6 +28,9 @@ export async function partnerRoles(cmd: PartnerRoles, apiUrl: string) {
       }
     }
     case "from-variable":
-      return rolesFromVariable(client, cmd.variable as string, role, { default: cmd.default });
+      return rolesFromVariable(client, cmd.variable as string, role, {
+        default: cmd.default,
+        removeVariable: cmd.removeVariable,
+      });
   }
 }

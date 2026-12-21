@@ -2,6 +2,13 @@
 
 Dates are UTC, the day the version reached npm.
 
+## 0.6.1
+
+- `servers set-code --csv file --yes` saves (the `--yes` was lost, also as a global `--yes` before the command); the dry run checks each row with the API's rule (A-Z, 0-9, at most 12, one word per server) and prints the problem on that row.
+- `servers set-code --from <rule> --only-missing`, repeatable `--set <serverKey>=<CODE>` and `--json` (`[{serverKey, serverName, old, new, status, error}]`).
+- `partners roles from-variable` lists the partners it set and takes `--remove-variable`.
+- Built on `@indrava/sdk` 0.3.3.
+
 ## 0.6.0
 
 - Built on `@indrava/sdk` 0.3.0: broadcast files (plan, preview, send, diff, apply, edit, reply, unsend, export), codes helpers, uploads, waits and channel words are SDK functions the CLI calls, so the CLI and the SDK answer the same.

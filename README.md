@@ -55,7 +55,8 @@ mints each server's code before the send; every part may write `{code}`, `{code.
 ```sh
 indrava codes pattern "{server.code}{season}{yy}" --server wolves   # try a pattern; --partner <key> --file <name> also print a length verdict
 indrava broadcast schema --codes                                    # every field of `codes:`
-indrava servers set-code wolves WOLVES                              # {server.code}; groups set-code "Crossly VIP" VIP
+indrava servers set-code wolves WOLVES                              # {server.code}, 12 letters/digits at most; groups set-code "Crossly VIP" VIP
+indrava servers set-code --from "{server.name|slug|max:12}" --only-missing --set wolves=WOLVES --yes   # many at once; --csv f; --json
 indrava codes list --post <post-id>                                 # also --file, --group, --season, --state, --test true
 indrava codes leaderboard --by group                                # server | group | run | post | file | season
 indrava codes revoke <id>   # or: codes extend <id> --ends "send + 7d", codes deactivate --post-id <id>

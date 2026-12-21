@@ -42,7 +42,7 @@ export const USAGE = `indrava <command> [options]
                              leaderboard: [--by server|group|run|post|file|season]
   codes pattern "<p>" [--server <key>] [--group <name>] [--partner <key>] [--file <name>] [--at <date>]
                              one code a pattern gives, its variables and a length verdict
-  partners roles <partner>|set <partner> <name> <id> [--default] [--label t]|remove <partner> <name>|import -f roles.csv|from-variable <var> --name <n>
+  partners roles <partner>|set <partner> <name> <id> [--default] [--label t]|remove <partner> <name>|import -f roles.csv|from-variable <var> --name <n> [--remove-variable]
                              a partner's named roles: a post's ping: [name] pings only those
   codes programs list|get <name>|set <name> -f program.json|delete <name>
                              saved code programs: a file says codes: {program: "<name>"} and its own fields win
@@ -50,7 +50,7 @@ export const USAGE = `indrava <command> [options]
                              sends the provider the exact mint a send would (a test code), then the deactivate
   codes seasons [set -f seasons.json]   the seasons and holidays {season} and {holiday} use
   servers set-code <key> <CODE|none>    a server's {server.code} (unique across servers and groups)
-  servers set-code --from "<expr>" [--group X] [--yes] | --csv f   many at once: old -> new per server, dry run unless --yes, all or none
+  servers set-code --from "<expr>" [--group X] [--only-missing] | --csv f [--set key=CODE]... [--yes] [--json]   many at once: old -> new per server (A-Z, 0-9, 12 at most), dry run unless --yes, all or none
   groups set-code <name|id> <CODE|none>   a group's {group.code}
   campaigns list|create -f campaign.json|results <id>
   announcements list|add|update <id>|remove <id>   Slack/Discord channels that get a card
