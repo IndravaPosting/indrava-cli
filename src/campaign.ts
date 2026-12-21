@@ -22,6 +22,7 @@ type Row = {
   pings?: unknown;
   code?: string;
   messageUrl?: string;
+  codeState?: string;
   lastError?: string;
   until?: string;
   reason?: string;
@@ -47,8 +48,10 @@ const pingOf = (p: unknown): string => {
   const id = o.roleId ?? o.id;
   if (id != null) return `${o.name ?? o.role ?? "role"}=${id}`;
   // the API's { pinged, pingedActual, pingMismatch }: what Discord really pinged wins
-  const [a, b] = [o.pingedActual, o.pinged].map((x) => (Array.isArray(x) ? x : []));
-  return (a?.length ? a : (b ?? [])).map(pingOf).filter(Boolean).join(",");
+  const [a, b, w] = [o.pingedActual, o.pinged, o.wouldPing].map((x) => (Array.isArray(x) ? x : []));
+  const did = (a?.length ? a : (b ?? [])).map(pingOf).filter(Boolean).join(",");
+  // a test send with pings off pinged nobody: say who the live one pings
+  return did || (w?.length ? `would ping ${w.map(pingOf).join(",")}` : "");
 };
 
 /** `campaign status` on one screen. */
@@ -68,7 +71,7 @@ export function renderStatus(s: Status, tz = s.timezone ?? "UTC"): string[] {
           [r.serverKey ?? r.server, r.name].filter(Boolean).join(" ") || "?",
           r.state ?? "",
           [r.pings ?? []].flat().map(pingOf).filter(Boolean).join(",") || "nobody",
-          r.code ?? "-",
+          r.code ? `${r.code}${r.codeState ? ` (${r.codeState})` : ""}` : "-",
           r.messageUrl ?? "-",
           r.lastError ?? "",
         ].join("\t"),

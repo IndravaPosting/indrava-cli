@@ -2,6 +2,10 @@
 
 Dates are UTC, the day the version reached npm.
 
+## 0.10.12 (2026-12-21)
+
+- `campaign status`: the code with its state (`fallback` when the mint failed), and `would ping …` for a test send with pings off.
+
 ## 0.10.11 (2026-12-21)
 
 - `campaign status` says what is next while a server waits (approval workflow, sending, held); the dry run prints `APPROVAL` when the workspace's approval workflow also holds each send.
