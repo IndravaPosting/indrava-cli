@@ -4,7 +4,7 @@ import { type Api, type CampaignCmd, list, type Result } from "#/campaign-args.t
 import { create } from "#/campaign-create.ts";
 import { loadPresets } from "#/campaign-presets.ts";
 
-export async function interactive(c: CampaignCmd, api: Api): Promise<Result> {
+export async function interactive(c: CampaignCmd, api: Api, apiUrl: string): Promise<Result> {
   const rl = createInterface({ input: process.stdin, output: process.stderr });
   const ask = async (q: string, d = "") =>
     (await rl.question(d ? `${q} [${d}]: ` : `${q}: `)).trim() || d;
@@ -55,12 +55,12 @@ export async function interactive(c: CampaignCmd, api: Api): Promise<Result> {
     o.notify = list(
       await ask("Notify (discord:x, email:x, webhook:x, push; comma list)", o.notify?.join(",")),
     );
-    const plan = await create({ ...c, dryRun: true }, api);
+    const plan = await create({ ...c, dryRun: true }, api, apiUrl);
     console.error(JSON.stringify(plan.made, null, 2));
     console.error(`(times in ${plan.tz})`);
     if (!/^y/i.test(await ask("Create it? (y/N)")))
       return { data: plan.made, lines: ["Not created"] };
-    const done = await create({ ...c, dryRun: false }, api);
+    const done = await create({ ...c, dryRun: false }, api, apiUrl);
     return { data: done.made, lines: [`Created ${done.made.name ?? done.made.id}`] };
   } finally {
     rl.close();

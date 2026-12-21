@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test } from "vitest";
 import { UsageError } from "#/args-error.ts";
-import { renderStatus } from "#/campaign.ts";
+import { dryRunLines, renderStatus } from "#/campaign.ts";
 import { destination } from "#/campaign-args.ts";
 import { minutes } from "#/campaign-create.ts";
 import { applyPreset, presetOf, resolveServers } from "#/campaign-presets.ts";
@@ -97,4 +97,44 @@ test("completion scripts and cached names", async () => {
   await names("campaigns", "", src, dir, 100_000);
   expect(calls).toBe(2);
   rmSync(dir, { recursive: true });
+});
+
+test("a dry run prints the file's plan, then the campaign: end, holds, confirmations, late waves", () => {
+  const answer = {
+    dryRun: true,
+    name: "giveaway",
+    startsAt: "2026-12-24T23:00:00Z",
+    endsAt: "2026-12-27T23:00:00Z",
+    ends: "default 3d",
+    theme: "xmas",
+    holds: [
+      { server: "flipflip", until: "2026-12-26T15:00:00Z", onRelease: "ask", reason: "ask Sam" },
+    ],
+    confirmAt: "2026-12-24T22:00:00Z",
+    lateWaves: [
+      { server: "flipflip", at: "2026-12-26T15:00:00Z", confirmAt: "2026-12-26T14:00:00Z" },
+      { server: "wonderful", at: "2026-12-26T15:00:00Z", confirmAt: "2026-12-26T14:00:00Z" },
+      { server: "wolves", at: "2026-12-26T16:00:00Z", confirmAt: null },
+    ],
+    preview: null,
+  };
+  const out = dryRunLines(answer, "America/New_York", ["GROUP\tpartners", "PART 1\thello"], {
+    flipflip: "FlipFlip",
+  });
+  expect(out.slice(1, 3)).toEqual(["GROUP\tpartners", "PART 1\thello"]);
+  expect(out).toContain(
+    "CAMPAIGN giveaway starts 2026-12-24 18:00 America/New_York, ends 2026-12-27 18:00 America/New_York (default 3d)",
+  );
+  expect(out).toContain("THEME xmas");
+  expect(out).toContain(
+    "HOLD FlipFlip until 2026-12-26 10:00 America/New_York (ask Sam), then ask",
+  );
+  expect(out).toContain("CONFIRM start asked at 2026-12-24 17:00 America/New_York");
+  expect(out).toContain(
+    "CONFIRM late wave (flipflip, wonderful) asked at 2026-12-26 09:00 America/New_York",
+  );
+  expect(out).toContain("LATE WAVE (wolves) at 2026-12-26 11:00 America/New_York");
+  expect(dryRunLines({ ...answer, endsAt: null, ends: "none" }, "UTC")[1]).toBe(
+    "CAMPAIGN giveaway starts 2026-12-24 23:00 UTC, ends: none",
+  );
 });

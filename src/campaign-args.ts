@@ -58,7 +58,7 @@ const VERBS: Record<string, Record<string, [number, number, string[]?]>> = {
 
 const USAGE: Record<string, string> = {
   campaign:
-    "indrava campaign create -f <file> [--name n] [--at <date>] [--tz zone] [--ends <date>] [--hold a,b --until <date> [--on-release send|skip|ask] [--reason t]] [--confirm start,late-waves --lead 1h --timeout 30m --on-timeout hold|send|cancel] [--notify discord:x|email:x|webhook:x] [--spread 10m] [-i]\n" +
+    "indrava campaign create -f <file> [--name n] [--at <date>] [--tz zone] [--ends <date>|none] [--test] [--dry-run] [--hold a,b --until <date> [--on-release send|skip|ask] [--reason t]] [--confirm start,late-waves --lead 1h --timeout 30m --on-timeout hold|send|cancel] [--notify discord:x|email:x|webhook:x] [--spread 10m] [-i]\n" +
     "       indrava campaign list | status|timeline|logs|diff|export <c> [--at <date>] | move <c> --at <date> | pause|resume <c> | cancel <c> [--delete-messages]\n" +
     "       indrava campaign update <c> -f <file> [--force] | hold <c> <server...> [--until d] [--reason t] [--on-release r] | release <c> <server...> [--now] | add|remove <c> <server...>\n" +
     "       indrava campaign clone <c> [--name n] [--at d] | simulate <c> --from d --to d | share <c> | shares <c> | unshare <c> [share-id|all] | preset save <name> [flags] | preset list | preset rm <name>  (create takes --preset <name>; servers are names, @tag or @alias)\n" +
@@ -115,6 +115,7 @@ const read = (args: string[]) =>
       days: { type: "string" },
       json: { type: "boolean", default: false },
       "dry-run": { type: "boolean", default: false },
+      test: { type: "boolean", default: false },
       "api-url": { type: "string" },
     },
   });
@@ -166,7 +167,7 @@ export function campaignArgs(argv: string[]): CampaignCmd {
 }
 
 export type Api = Client;
-export type Result = { data: unknown; lines: string[] };
+export type Result = { data: unknown; lines: string[]; code?: number };
 
 export const zoneOf = (tz?: string) => tz ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
 

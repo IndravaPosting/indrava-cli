@@ -49,7 +49,7 @@ export async function ask(question: string, yes: boolean): Promise<void> {
 }
 
 /** The machine side of a broadcast: files, YAML and paths, and the upload (cached, resumable). */
-const broadcastHost = (apiUrl: string): BroadcastHost => ({
+export const broadcastHost = (apiUrl: string): BroadcastHost => ({
   ...host,
   isFile: (f) => existsSync(f) && statSync(f).isFile(),
   upload: (f) => upload(apiUrl, f, true),
@@ -58,7 +58,7 @@ const broadcastHost = (apiUrl: string): BroadcastHost => ({
 const say = (p: Problem) =>
   `${(p.severity ?? "error") === "error" ? "ERROR" : (p.severity ?? "").toUpperCase()}\t${p.message}`;
 
-function planLines(r: PreparedBroadcast, c: BroadcastCheck): string[] {
+export function planLines(r: PreparedBroadcast, c: BroadcastCheck): string[] {
   const picked = c.servers.flatMap((s) => s.picked);
   const line = (p: Part) =>
     [

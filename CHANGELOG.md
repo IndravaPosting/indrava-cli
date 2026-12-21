@@ -2,6 +2,10 @@
 
 Dates are UTC, the day the version reached npm.
 
+## 0.10.2
+
+- `indrava campaign create -f <broadcast file>` sends the file as `broadcast send` would (parts, pings, codes, themes at send time) to its group at `--at` (`--test`: the test group); each held server gets it later as a wave of its own. `--dry-run` prints the file's plan (as `broadcast plan`), then the start, the end (`ends: default 3d`, or `--ends none` for no end), how many servers send at the start, each hold with its release, and when the start and each late wave are confirmed. A plan with errors is refused before anything is made. Needs `@indrava/sdk` 0.8.1.
+
 ## 0.10.1
 
 - `indrava campaign create --dry-run` prints what it would make: start and end, theme, each hold with its release time, and when the start is confirmed; it saves nothing. A file's own `themes` and `theme` work in `campaign create` as in `broadcast plan`. A second create of a name that is still live is refused ("use update or clone").

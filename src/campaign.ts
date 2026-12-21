@@ -1,5 +1,6 @@
 // indrava campaign: thin; the work is in the API (campaigns.*), reached through the SDK client.
 import { UsageError } from "#/args-error.ts";
+import { planLines } from "#/broadcast.ts";
 import { calendar } from "#/calendar.ts";
 import { type CampaignCmd, list, type Result, show, when, zoneOf } from "#/campaign-args.ts";
 import { create, fileOf, minutes, serverKeys } from "#/campaign-create.ts";
@@ -64,6 +65,61 @@ export function renderStatus(s: Status, tz = s.timezone ?? "UTC"): string[] {
   return out;
 }
 
+type DryRun = {
+  name?: string;
+  startsAt?: string;
+  endsAt?: string | null;
+  ends?: string;
+  theme?: string;
+  holds?: { server?: string; until?: string; reason?: string; onRelease?: string }[];
+  confirmAt?: string | null;
+  lateWaves?: { server: string; at?: string; confirmAt?: string | null }[];
+  preview?: unknown;
+};
+
+type Wave = NonNullable<DryRun["lateWaves"]>[number];
+/** Late waves at the same time (and confirmation) are one wave. */
+const waves = (ws: Wave[]) => {
+  const by = new Map<string, Wave & { servers: string }>();
+  for (const w of ws) {
+    const k = `${w.at}|${w.confirmAt}`;
+    const had = by.get(k);
+    by.set(k, { ...w, servers: had ? `${had.servers}, ${w.server}` : w.server });
+  }
+  return [...by.values()];
+};
+
+/** A dry run reads like the plan: the file's plan (as `broadcast plan`), then what the campaign does. */
+export function dryRunLines(
+  m: DryRun,
+  zone: string,
+  planned: string[] = [],
+  names: Record<string, string> = {},
+): string[] {
+  const at = (v: unknown) => (v ? show(String(v), zone) : "-");
+  const ends =
+    m.ends === "none" || m.endsAt === null
+      ? "ends: none"
+      : `ends ${at(m.endsAt)}${m.ends === "default 3d" ? " (default 3d)" : ""}`;
+  return [
+    `DRY RUN: nothing saved (times in ${zone})`,
+    ...planned,
+    `CAMPAIGN ${String(m.name)} starts ${at(m.startsAt)}, ${ends}`,
+    `THEME ${String(m.theme ?? "auto")}`,
+    ...(m.holds ?? []).map(
+      (h) =>
+        `HOLD ${names[h.server ?? ""] ?? h.server} until ${at(h.until)}${h.reason ? ` (${h.reason})` : ""}, then ${h.onRelease ?? "send"}`,
+    ),
+    m.confirmAt ? `CONFIRM start asked at ${at(m.confirmAt)}` : "CONFIRM start: not asked",
+    ...waves(m.lateWaves ?? []).map((w) =>
+      w.confirmAt
+        ? `CONFIRM late wave (${w.servers}) asked at ${at(w.confirmAt)}`
+        : `LATE WAVE (${w.servers}) at ${at(w.at)}`,
+    ),
+    ...(m.preview ? [JSON.stringify(m.preview, null, 2)] : []),
+  ];
+}
+
 const json = (data: unknown): Result => ({ data, lines: [JSON.stringify(data, null, 2)] });
 
 function preset(c: CampaignCmd): Result {
@@ -104,26 +160,15 @@ export async function campaign(c: CampaignCmd, apiUrl: string): Promise<Result> 
   const k = api.campaign;
   switch (c.verb) {
     case "create": {
-      if (o.interactive) return interactive(c, api);
-      const { made, tz: zone } = await create(c, api);
+      if (o.interactive) return interactive(c, api, apiUrl);
+      const { made, tz: zone, plan, names } = await create(c, api, apiUrl);
       const m = made as Record<string, unknown>;
       if (m.dryRun !== true)
         return { data: made, lines: [`times in ${zone}`, JSON.stringify(made, null, 2)] };
-      // a dry run reads like the plan: what it would make, then the full answer
-      const at = (v: unknown) => (v ? show(String(v), zone) : "-");
-      const holds = (m.holds as { server?: string; until?: string; reason?: string }[]) ?? [];
       return {
-        data: made,
-        lines: [
-          `DRY RUN: nothing saved (times in ${zone})`,
-          `CAMPAIGN ${String(m.name)} starts ${at(m.startsAt)}, ends ${at(m.endsAt)}`,
-          `THEME ${String(m.theme ?? "auto")}`,
-          ...holds.map(
-            (h) => `HOLD ${h.server} until ${at(h.until)}${h.reason ? ` (${h.reason})` : ""}`,
-          ),
-          m.confirmAt ? `CONFIRM start asked at ${at(m.confirmAt)}` : "CONFIRM none",
-          JSON.stringify(m.preview, null, 2),
-        ],
+        data: plan ? { ...m, plan: plan.json } : made,
+        lines: dryRunLines(m as DryRun, zone, plan && planLines(plan.prepared, plan.check), names),
+        ...(plan?.exitCode && { code: plan.exitCode }),
       };
     }
     case "list": {
