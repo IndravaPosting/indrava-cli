@@ -2,6 +2,10 @@
 
 Dates are UTC, the day the version reached npm.
 
+## 0.6.4
+
+- Runs on `@indrava/sdk` 0.4.2: test previews fill `{code.url}` and `{code.deal}`, `--mint` finds a reused per-server code, and `plan` stops an empty `{code.url}`.
+
 ## 0.6.3
 
 - Runs on `@indrava/sdk` 0.4.1: test sends render `{code.url}` and `{code.deal}`, and an empty or
