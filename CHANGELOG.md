@@ -2,6 +2,11 @@
 
 Dates are UTC, the day the version reached npm.
 
+## 0.6.3
+
+- Runs on `@indrava/sdk` 0.4.1: test sends render `{code.url}` and `{code.deal}`, and an empty or
+  non-http(s) button or link address stops plan, preview and send with the partner and variable named.
+
 ## 0.6.2
 
 - Runs on `@indrava/sdk` 0.4.0.
