@@ -26,17 +26,19 @@ writeFileSync(file, "parts:\n  - text: hi\ngroup: partners\n");
 const start = "2026-12-22T23:00:00.000Z";
 const release = "2026-12-26T15:00:00.000Z";
 const api = (lateWaves: unknown[]) =>
-  ({ campaign: { create: async () => ({ dryRun: true, lateWaves }) } }) as never;
+  ({
+    campaign: { create: async () => ({ dryRun: true, lateWaves }) },
+  }) as never;
 const cmd = { o: { file, at: start, tz: "America/New_York" }, dryRun: true } as never;
 
 test("a late-wave server's codes are planned again as of its release, the rest at the start", async () => {
   sdk.checkBroadcast.mockClear();
-  const out = await create(cmd, api([{ server: "flipflip", at: release }]), "https://api");
+  const out = await create(cmd, api([{ server: "0nh87m4r1z", at: release }]), "https://api");
   expect(sdk.checkBroadcast).toHaveBeenCalledTimes(2);
   expect(sdk.checkBroadcast.mock.calls[0]?.[2]).toEqual({ sendAt: new Date(start) });
   expect(sdk.checkBroadcast.mock.calls[1]?.[2]).toEqual({
     sendAt: new Date(start),
-    sendAtOf: { flipflip: new Date(release) },
+    sendAtOf: { "0nh87m4r1z": new Date(release) },
   });
   // the printed plan is the second one
   expect((out.plan?.check as unknown as { when: unknown } | undefined)?.when).toEqual(

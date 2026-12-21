@@ -139,6 +139,7 @@ export async function create(c: CampaignCmd, api: Api, apiUrl: string) {
   };
   // a server sent in a late wave (held, standing hold or the file's) gets its code as of its
   // release: the server's answer says when, so the plan's codes are asked again for those times
+  // the server answers each late wave with the held server's key
   const sendAtOf = Object.fromEntries(
     (made.lateWaves ?? []).filter((w) => w.at).map((w) => [w.server, new Date(w.at as string)]),
   );
