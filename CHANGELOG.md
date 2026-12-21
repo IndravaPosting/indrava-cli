@@ -2,6 +2,15 @@
 
 Dates are UTC, the day the version reached npm.
 
+## 0.10.0
+
+- `indrava campaign create|list|status|timeline|logs|diff|export|move|pause|resume|cancel|update|hold|release|add|remove|confirm|reject|snooze|undo-edit`, `indrava servers hold|holds|find`, `indrava notify add|list|remove` and `indrava calendar [--days 14]`: campaigns with natural dates (`--at "tomorrow 6pm"`), holds, confirmations and notifications; `-i` asks the questions and ends with the plan; every one takes `--json` and `--dry-run`. Needs `@indrava/sdk` with campaigns.
+
+## 0.9.0
+
+- `indrava partners roles check [--partner <key>] [--probe] [--json]`: a table of partner, role, id, Discord name, status and why. Needs `@indrava/sdk` 0.7.0.
+- `broadcast plan` PING lines carry each role's status and Discord name; a role that cannot ping is a WARN naming partner, role and why, and `plan --strict` makes it an error (exit 2).
+
 ## 0.8.0
 
 - `indrava partners roles set <partner> <name> --everyone` (or `--here`) makes a role that pings @everyone / @here; `roles.csv` takes `everyone` / `here` as the id. Needs `@indrava/sdk` 0.6.0.

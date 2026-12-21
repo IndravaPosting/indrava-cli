@@ -4,7 +4,7 @@ import { UsageError } from "#/args-error.ts";
 
 export type PartnerRoles = {
   name: "partners roles";
-  verb: "list" | "set" | "remove" | "import" | "from-variable";
+  verb: "list" | "set" | "remove" | "import" | "from-variable" | "check";
   partner?: string;
   role?: string;
   id?: string;
@@ -14,6 +14,7 @@ export type PartnerRoles = {
   mention?: "everyone" | "here";
   removeVariable?: boolean;
   label?: string;
+  probe?: boolean;
   json: boolean;
   apiUrl?: string;
 };
@@ -25,6 +26,7 @@ const USAGE = {
   set: "indrava partners roles set <partner> <name> <id | --everyone | --here> [--default] [--label <text>]",
   remove: "indrava partners roles remove <partner> <name>",
   import: "indrava partners roles import -f roles.csv   (partner,name,id,default,label)",
+  check: "indrava partners roles check [--partner <key>] [--probe]",
   "from-variable":
     "indrava partners roles from-variable <variable> --name <name> [--default] [--remove-variable]",
 } as const;
@@ -49,9 +51,11 @@ export function partnerRolesArgs(argv: string[]): PartnerRoles {
         ? !!(a && b && (o.everyone || o.here ? !c && !(o.everyone && o.here) : c))
         : verb === "remove"
           ? !!(a && b && !c)
-          : verb === "import"
-            ? !a && !!o.file
-            : !!(a && !b && o.name));
+          : verb === "check"
+            ? !a && !b
+            : verb === "import"
+              ? !a && !!o.file
+              : !!(a && !b && o.name));
   if (!ok) throw new UsageError(`Usage: ${USAGE[verb]}`);
   return {
     name: "partners roles",
@@ -65,6 +69,8 @@ export function partnerRolesArgs(argv: string[]): PartnerRoles {
     ...(o.default && { default: true }),
     ...(o["remove-variable"] && { removeVariable: true }),
     ...(o.label && { label: o.label }),
+    ...(o.partner && { partner: o.partner }),
+    ...(o.probe && { probe: true }),
     ...(o["api-url"] && { apiUrl: o["api-url"] }),
   };
 }
@@ -81,6 +87,8 @@ const read = (args: string[]) =>
       here: { type: "boolean", default: false },
       "remove-variable": { type: "boolean", default: false },
       label: { type: "string" },
+      partner: { type: "string" },
+      probe: { type: "boolean", default: false },
       json: { type: "boolean", default: false },
       "api-url": { type: "string" },
     },

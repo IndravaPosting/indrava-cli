@@ -1,5 +1,6 @@
 import type { When } from "@indrava/sdk";
 import type { Broadcast, Unsend } from "#/broadcast-args.ts";
+import type { CampaignCmd } from "#/campaign-args.ts";
 import type { CodesTool } from "#/codes-args.ts";
 import type { CodesPrograms } from "#/codes-programs-args.ts";
 import type { OperationId } from "#/operations.ts";
@@ -76,6 +77,7 @@ export type Command = Common &
     | CodesTool
     | CodesPrograms
     | PartnerRoles
+    | CampaignCmd
     | { name: "posts watch"; id: string; wait: Wait }
     | { name: "posts list"; status: string[]; limit?: number; table?: boolean }
     | {

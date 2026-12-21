@@ -14,6 +14,7 @@ export const VERBS = [
   "export",
   "schema",
   "themes",
+  "sends",
 ];
 export type Broadcast = {
   verb: string;
@@ -22,6 +23,8 @@ export type Broadcast = {
   post?: string;
   test: boolean;
   again: boolean;
+  /** plan: a role that cannot ping is an error (exit 2) */
+  strict: boolean;
   /** send: print each message's jump link and open the first */
   open: boolean;
   /** preview --test: make the file's codes as test codes and show them */
@@ -47,14 +50,14 @@ export function broadcastArgs(argv: string[]): Broadcast & { name: "broadcast"; 
   const { values: v, positionals } = strict(() => read(argv));
   const [verb = "", post, ...rest] = positionals;
   if (!VERBS.includes(verb)) throw new UsageError(`Usage: indrava broadcast ${VERBS.join("|")}`);
-  const wantsPost = ["diff", "apply", "edit", "reply", "export"].includes(verb);
+  const wantsPost = ["diff", "apply", "edit", "reply", "export", "sends"].includes(verb);
   if (
     rest.length ||
     (post !== undefined) !== wantsPost ||
-    (!["export", "schema"].includes(verb) && !v.file)
+    (!["export", "schema", "sends"].includes(verb) && !v.file)
   )
     throw new UsageError(
-      `Usage: indrava broadcast ${verb}${["export", "schema"].includes(verb) ? "" : " -f <file.yaml>"}${wantsPost ? " <post-id>" : ""}`,
+      `Usage: indrava broadcast ${verb}${["export", "schema", "sends"].includes(verb) ? "" : " -f <file.yaml>"}${wantsPost ? " <post-id>" : ""}`,
     );
   const vars = Object.fromEntries(
     v.var.map((x) => {
@@ -71,6 +74,7 @@ export function broadcastArgs(argv: string[]): Broadcast & { name: "broadcast"; 
     vars,
     test: v.test,
     again: v.again,
+    strict: v.strict,
     open: v.open,
     mint: v.mint,
     mobile: v.mobile,
@@ -102,6 +106,7 @@ const read = (args: string[]) =>
       var: { type: "string", multiple: true, default: [] },
       test: { type: "boolean", default: false },
       again: { type: "boolean", default: false },
+      strict: { type: "boolean", default: false },
       open: { type: "boolean", default: false },
       mint: { type: "boolean", default: false },
       mobile: { type: "boolean", default: false },

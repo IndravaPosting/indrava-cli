@@ -20,6 +20,7 @@ import { helpFor, parse, saveBody, UsageError } from "#/args.ts";
 import { COMMANDS } from "#/args-tables.ts";
 import type { Command, Wait } from "#/args-types.ts";
 import { broadcast } from "#/broadcast.ts";
+import { campaign } from "#/campaign.ts";
 import {
   channelsConnect,
   leftOut,
@@ -506,6 +507,8 @@ async function run(
       return codesTool(cmd, apiUrl);
     case "codes programs":
       return codesPrograms(cmd, apiUrl);
+    case "campaign":
+      return campaign(cmd, apiUrl);
     case "partners roles":
       return partnerRoles(cmd, apiUrl);
     case "posts unsend":

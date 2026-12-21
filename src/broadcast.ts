@@ -24,6 +24,7 @@ import {
   replyBroadcast,
   type Shown,
   sendBroadcast,
+  strictRoles,
 } from "@indrava/sdk";
 import { UsageError } from "#/args-error.ts";
 import type { Broadcast } from "#/broadcast-args.ts";
@@ -87,7 +88,9 @@ function planLines(r: PreparedBroadcast, c: BroadcastCheck): string[] {
       (x) =>
         `PING\t${x.part}\t${x.partner}\t${
           [
-            ...x.roles.map((r) => `${r.name}=${r.id}${r.status === "ok" ? "" : ` (${r.status})`}`),
+            ...x.roles.map(
+              (r) => `${r.name}=${r.discordName ? `@${r.discordName} ` : ""}${r.id} ${r.status}`,
+            ),
             ...(x.here ? ["here"] : []),
             ...(x.everyone ? ["everyone"] : []),
           ].join(", ") || "nobody"
@@ -155,6 +158,36 @@ export async function broadcast(cmd: Broadcast, apiUrl: string, follow: Follow):
   if (cmd.verb === "export") {
     const yaml = await exportSentBroadcast(client, io, cmd.post as string);
     return { data: { manifest: yaml }, lines: [yaml.trimEnd()] };
+  }
+
+  if (cmd.verb === "sends") {
+    type Row = {
+      partIndex: number;
+      partnerName: string | null;
+      status: string;
+      pinged?: string[];
+      pingedActual?: { roles: string[]; everyone: boolean } | null;
+      pingMismatch?: string[];
+    };
+    const rows = (await client.broadcasts.sends.list({
+      postId: cmd.post as string,
+      limit: 500,
+    })) as unknown as Row[];
+    return {
+      data: rows,
+      lines: rows.map((r) =>
+        [
+          r.partnerName ?? "",
+          `part ${r.partIndex + 1}`,
+          r.status,
+          `pinged ${r.pinged?.join(",") || "nobody"}`,
+          r.pingedActual
+            ? `Discord pinged ${[...r.pingedActual.roles, ...(r.pingedActual.everyone ? ["everyone/here"] : [])].join(",") || "nobody"}`
+            : "",
+          r.pingMismatch?.length ? `MISMATCH ${r.pingMismatch.join(",")}` : "",
+        ].join("\t"),
+      ),
+    };
   }
 
   if (cmd.verb === "schema") {
@@ -230,7 +263,8 @@ export async function broadcast(cmd: Broadcast, apiUrl: string, follow: Follow):
   }
 
   if (cmd.verb === "plan") {
-    const p = await planBroadcast(client, io, file, run);
+    const planned = await planBroadcast(client, io, file, run);
+    const p = cmd.strict ? strictRoles(planned) : planned;
     return {
       data: p.json,
       lines: planLines(p.prepared, p.check),

@@ -35,6 +35,7 @@ export const USAGE = `indrava <command> [options]
   broadcast diff|apply -f x.yaml <post-id>   what the file changes in a sent post; apply edits it
   broadcast edit|reply -f x.yaml <post-id> [--id n]   run one of the file's edits or replies now
                              all: [--var name=value] over the file's vars, [--yes]
+  broadcast sends <post-id>   what each partner got: who the send meant to ping, who Discord pinged, and any mismatch
   broadcast export <post-id>   a sent post as such a file
   broadcast themes -f x.yaml   the file's themes (seasonal variants), the parts each patches and the days the calendar gives each
                              plan|preview|send also take [--at 2026-12-20] [--theme name|auto|none]: the day a theme is picked for
@@ -44,8 +45,16 @@ export const USAGE = `indrava <command> [options]
                              leaderboard: [--by server|group|run|post|file|season]
   codes pattern "<p>" [--server <key>] [--group <name>] [--partner <key>] [--file <name>] [--at <date>]
                              one code a pattern gives, its variables and a length verdict
-  partners roles <partner>|set <partner> <name> <id> [--default] [--label t]|remove <partner> <name>|import -f roles.csv|from-variable <var> --name <n> [--remove-variable]
+  partners roles <partner>|set <partner> <name> <id> [--default] [--label t]|remove <partner> <name>|import -f roles.csv|check [--partner <key>] [--probe]|from-variable <var> --name <n> [--remove-variable]
                              a partner's named roles: a post's ping: [name] pings only those
+  campaign create -f <file> [--name n] [--at "tomorrow 6pm"] [--tz zone] [--ends d] [--hold a,b --until d [--on-release send|skip|ask] [--reason t]] [--confirm start,late-waves --lead 1h --timeout 30m --on-timeout hold|send|cancel] [--notify discord:x|email:x|webhook:x] [--spread 10m] [-i]
+  campaign list|status|timeline|logs|diff|export <c> [--at <date>]   a campaign: one screen of state, next action, per-server table, holds
+  campaign move <c> --at d|pause|resume|cancel [--delete-messages] <c>|update <c> -f file [--force]|undo-edit <c> <edit>
+  campaign hold <c> <server...> [--until d] [--reason t] [--on-release r]|release <c> <server...> [--now]|add|remove <c> <server...>
+  campaign confirm <c> [--action start] [--without a,b]|reject <c> --reason t|snooze <c> [--for 30m]
+  servers hold <server> --until d [--reason t]|holds|find <text>   workspace holds: a server kept out of every campaign
+  notify add --campaign <c>|--all --to discord:x|email:x|webhook:x --events a,b [--digest hourly]|list|remove <id>
+  calendar [--days 14]       what sends in the next days, conflicts marked; every campaign command takes --json and --dry-run
   codes programs list|get <name>|set <name> -f program.json|delete <name>
                              saved code programs: a file says codes: {program: "<name>"} and its own fields win
   codes provider-test "<code source>" -f x.yaml [--server <key>]

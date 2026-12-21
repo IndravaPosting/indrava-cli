@@ -1,7 +1,9 @@
 import { expect, test } from "vitest";
 import { helpFor, parse, saveBody, UsageError } from "#/args.ts";
+import type { CampaignCmd } from "#/campaign-args.ts";
 
 const p = (line: string) => parse(line.split(" ").filter(Boolean));
+const pc = (line: string) => p(line) as CampaignCmd;
 
 test("commands and their options", () => {
   expect(p("")).toMatchObject({ name: "help" });
@@ -419,4 +421,35 @@ test("broadcast --at and --theme, and the themes verb", () => {
   });
   expect(p("broadcast themes -f x.yaml")).toMatchObject({ verb: "themes", file: "x.yaml" });
   expect(() => p("broadcast plan -f x.yaml --at soon")).toThrow(UsageError);
+});
+
+test("campaign commands", () => {
+  const c = pc(
+    "campaign create -f x.yaml --at tomorrow --hold FlipFlip --until dec26 --confirm start,late-waves --lead 1h --notify discord:ops --notify email:a@b.c --dry-run",
+  );
+  expect(c).toMatchObject({
+    name: "campaign",
+    group: "campaign",
+    verb: "create",
+    dryRun: true,
+    o: { file: "x.yaml", hold: "FlipFlip", notify: ["discord:ops", "email:a@b.c"] },
+  });
+  expect(pc("campaign hold xmas a b --until dec26").args).toEqual(["xmas", "a", "b"]);
+  expect(pc("calendar --days 7").o.days).toBe("7");
+  expect(p("servers holds")).toMatchObject({ group: "servers", verb: "holds" });
+  expect(pc("campaign create -f x.yaml --preset xmas --at tomorrow").o.preset).toBe("xmas");
+  expect(pc("campaign hold xmas @proxies --until dec26").args).toEqual(["xmas", "@proxies"]);
+  expect(p("campaign simulate xmas --from tomorrow --to +7d")).toMatchObject({ verb: "simulate" });
+  expect(pc("campaign preset save xmas --hold a --lead 1h").args).toEqual(["save", "xmas"]);
+  expect(pc("campaign clone xmas --name x2").verb).toBe("clone");
+  expect(pc("calendar --ics").o.ics).toBe(true);
+  expect(p("completion zsh")).toMatchObject({ group: "completion", verb: "zsh" });
+  expect(p("__complete campaigns")).toMatchObject({ group: "complete", verb: "campaigns" });
+  expect(() => p("campaign preset wat x")).toThrow(UsageError);
+  expect(() => p("campaign simulate xmas --from tomorrow")).toThrow(UsageError);
+  expect(() => p("completion tcsh")).toThrow(UsageError);
+  expect(() => p("campaign create")).toThrow(UsageError);
+  expect(() => p("campaign create -f x --hold a")).toThrow(UsageError);
+  expect(() => p("campaign reject xmas")).toThrow(UsageError);
+  expect(() => p("notify add --to email:a --events sent")).toThrow(UsageError);
 });
