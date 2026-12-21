@@ -10,6 +10,10 @@ export type Suggested = {
   window?: { startsAt?: string; endsAt?: string | null; expiresAt?: string | null };
   discount?: { type: string; value: number; currency?: string } | null;
   problems?: Problem[];
+  /** the override that matched this server, e.g. `group:Crossly VIP` */
+  override?: string | null;
+  /** the provider metadata as rendered for this server */
+  metadata?: Record<string, string>;
 };
 
 /** What each server's code would be, for a send now (no provider is called). */
@@ -49,18 +53,24 @@ export function codeLines(list: Suggested[]) {
       severity: "error",
     })),
   );
-  const lines = list.map((s) =>
-    [
-      "CODE",
-      s.serverKey,
-      s.code ?? "(none)",
-      `${s.window?.startsAt?.slice(0, 16) ?? "now"} to ${s.window?.endsAt?.slice(0, 16) ?? "never"}`,
-      s.window?.expiresAt ? `expires ${s.window.expiresAt.slice(0, 16)}` : "",
-      deal(s.discount),
-    ]
-      .filter(Boolean)
-      .join("\t"),
-  );
+  const lines = list
+    .map((s) =>
+      [
+        "CODE",
+        s.serverKey,
+        s.code ?? "(none)",
+        `${s.window?.startsAt?.slice(0, 16) ?? "now"} to ${s.window?.endsAt?.slice(0, 16) ?? "never"}`,
+        s.window?.expiresAt ? `expires ${s.window.expiresAt.slice(0, 16)}` : "",
+        deal(s.discount),
+        s.override ? `override ${s.override}` : "",
+      ]
+        .filter(Boolean)
+        .join("\t"),
+    )
+    .flatMap((line, i) => [
+      line,
+      ...Object.entries(list[i]?.metadata ?? {}).map(([k, v]) => `  ${k}\t${v}`),
+    ]);
   return { lines, problems };
 }
 

@@ -11,6 +11,8 @@ export type CodesTool = {
   code?: string | null;
   server?: string;
   group?: string;
+  partner?: string;
+  file?: string;
   at?: string;
   timezone?: string;
   json: boolean;
@@ -39,7 +41,7 @@ export function codesArgs(argv: string[]): CodesTool {
   if (argv[0] === "codes") {
     if (p.length !== 1)
       throw new UsageError(
-        'Usage: indrava codes pattern "<pattern>" [--server <key>] [--group <name>] [--at <date>] [--timezone <zone>]',
+        'Usage: indrava codes pattern "<pattern>" [--server <key>] [--group <name>] [--partner <key>] [--file <name>] [--at <date>] [--timezone <zone>]',
       );
     return {
       ...common,
@@ -47,6 +49,8 @@ export function codesArgs(argv: string[]): CodesTool {
       target: p[0] as string,
       ...(v.server && { server: v.server }),
       ...(v.group && { group: v.group }),
+      ...(v.partner && { partner: v.partner }),
+      ...(v.file && { file: v.file }),
       ...(v.at && { at: v.at }),
       ...(v.timezone && { timezone: v.timezone }),
     };
@@ -74,6 +78,8 @@ const read = (args: string[]) =>
     options: {
       server: { type: "string" },
       group: { type: "string" },
+      partner: { type: "string" },
+      file: { type: "string" },
       at: { type: "string" },
       timezone: { type: "string" },
       json: { type: "boolean", default: false },

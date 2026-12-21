@@ -24,6 +24,8 @@ export type Broadcast = {
   partner?: string;
   out?: string;
   mobile: boolean;
+  /** schema: the `codes` object instead of the card block */
+  codes: boolean;
   /** which edit or reply of the file */
   pick?: string;
   vars: Record<string, string>;
@@ -59,6 +61,7 @@ export function broadcastArgs(argv: string[]): Broadcast & { name: "broadcast"; 
     test: v.test,
     again: v.again,
     mobile: v.mobile,
+    codes: v.codes,
     json: v.json,
     yes: v.yes,
     ...(v.file && { file: v.file }),
@@ -80,6 +83,7 @@ const read = (args: string[]) =>
       test: { type: "boolean", default: false },
       again: { type: "boolean", default: false },
       mobile: { type: "boolean", default: false },
+      codes: { type: "boolean", default: false },
       json: { type: "boolean", default: false },
       yes: { type: "boolean", default: false },
       partner: { type: "string" },

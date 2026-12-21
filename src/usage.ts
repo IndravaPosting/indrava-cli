@@ -36,11 +36,12 @@ export const USAGE = `indrava <command> [options]
   broadcast edit|reply -f x.yaml <post-id> [--id n]   run one of the file's edits or replies now
                              all: [--var name=value] over the file's vars, [--yes]
   broadcast export <post-id>   a sent post as such a file
-  broadcast schema           every card block and its keys, as the API checks them
+  broadcast schema [--codes]   every card block and its keys, or the "codes" object, as the API checks them
   codes list|get <id>|revoke <id>|extend <id> --ends <when>|deactivate|export [--csv]|leaderboard
-                             list: [--post <id>] [--file <name>] [--state s] [--server key] [--test true]
-                             leaderboard: [--by server|group|run|post]
-  codes pattern "<p>" [--server <key>] [--group <name>] [--at <date>]   one code a pattern gives
+                             list: [--post <id>] [--file <name>] [--group <name>] [--season <s>] [--state s] [--server key] [--test true]
+                             leaderboard: [--by server|group|run|post|file|season]
+  codes pattern "<p>" [--server <key>] [--group <name>] [--partner <key>] [--file <name>] [--at <date>]
+                             one code a pattern gives, its variables and a length verdict
   codes seasons [set -f seasons.json]   the seasons and holidays {season} and {holiday} use
   servers set-code <key> <CODE|none>    a server's {server.code} (unique across servers and groups)
   groups set-code <name|id> <CODE|none>   a group's {group.code}

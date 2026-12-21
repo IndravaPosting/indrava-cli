@@ -2,6 +2,13 @@
 
 Dates are UTC, the day the version reached npm.
 
+## 0.4.1
+
+- `broadcast schema --codes` prints every field of the `codes:` key, as the API checks it.
+- `codes list --group --season`, `codes leaderboard --by file|season`.
+- `codes pattern --partner <key> --file <name>` uses the partner's variables and prints a charset and length verdict (exit 1 when too long).
+- `broadcast plan` prints each server's matched override and rendered metadata when the API sends them.
+
 ## 0.4.0
 
 - Discount codes in a broadcast file: a top-level `codes:` key (provider by name or id, `codePattern`, `discount`, `window` with `send + 30d`, `expiresAt`, `persist`, `overrides`, `remind`). Each server's code is minted before the send and is `{code}`, `{code.url}`, `{code.endsAt:R}`, `{code.discount}` in every part; `--again` mints a new set, `send --test` mints test codes.

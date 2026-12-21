@@ -72,10 +72,10 @@ run it first, and stop if a scope you need is missing.
     indrava posts unsend <id> [--partner <key>] [--part 2] --yes   # delete from Discord
     # a broadcast file with a top-level `codes:` mints a discount code per server before the send;
     # plan shows each server's code/window/problems, send --again mints a new set
-    indrava codes pattern "{server.code}{season}{yy}" [--server <key>] [--at <date>]   # try a pattern
+    indrava codes pattern "{server.code}{season}{yy}" [--server <key>] [--at <date>]   # try a pattern (--partner <key> --file <name>: variables and a length verdict); `broadcast schema --codes` lists every `codes:` field
     indrava servers set-code <key> WOLVES | indrava groups set-code "<group>" VIP      # {server.code}, {group.code}
-    indrava codes list [--post <id>] [--file <name>] [--state active] | get|revoke|extend <id> --ends "send + 7d"
-    indrava codes leaderboard --by server|group|run|post | codes export --csv | codes seasons
+    indrava codes list [--post <id>] [--file <name>] [--group <name>] [--season <s>] [--state active] | get|revoke|extend <id> --ends "send + 7d"
+    indrava codes leaderboard --by server|group|run|post|file|season | codes export --csv | codes seasons
 
 Announcement commands need a key with `settings:write` (Developers → API keys); a 403 names
 the missing scope.

@@ -388,6 +388,17 @@ export async function broadcast(cmd: Broadcast, apiUrl: string, follow: Follow):
   if (cmd.verb === "schema") {
     // the API reference is the one source: its card block, as the API checks it
     const doc = await api<unknown>(apiUrl, "GET", "/openapi.json");
+    if (cmd.codes) {
+      const codes = find(doc, (o) => isObj(o.properties) && "codePattern" in o.properties);
+      if (!codes) throw new UsageError("This API's reference has no codes object");
+      return {
+        data: { codes },
+        lines: [
+          "The `codes:` key of a broadcast file (a code program); only `provider` is required.",
+          JSON.stringify(codes, null, 2),
+        ],
+      };
+    }
     const block = find(doc, (o) => isObj(o.properties) && "collapsible" in o.properties);
     if (!block) throw new UsageError("This API's reference has no card blocks");
     return {

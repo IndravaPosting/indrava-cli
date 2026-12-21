@@ -37,21 +37,33 @@ export async function codesTool(cmd: CodesTool, apiUrl: string): Promise<Answer>
       lines: [`${g.name}: ${cmd.code ? `code ${cmd.code}` : "code cleared"}`],
     };
   }
-  const r = await api<{ code: string; variables: Record<string, string>; problem?: string }>(
-    apiUrl,
-    "POST",
-    "/broadcasts/codes/pattern",
-    {
-      pattern: cmd.target,
-      ...(cmd.server && { serverKey: cmd.server }),
-      ...(cmd.group && { groupId: (await named(cmd.group)).id }),
-      ...(cmd.at && { at: cmd.at }),
-      ...(cmd.timezone && { timezone: cmd.timezone }),
-    },
-  );
+  type Verdict = { ok: boolean; length: number; maxLength: number; charset: string };
+  const r = await api<{
+    code: string;
+    variables: Record<string, string>;
+    problem?: string;
+    verdict?: Verdict;
+  }>(apiUrl, "POST", "/broadcasts/codes/pattern", {
+    pattern: cmd.target,
+    ...(cmd.server && { serverKey: cmd.server }),
+    ...(cmd.group && { groupId: (await named(cmd.group)).id }),
+    ...(cmd.partner && { partnerKey: cmd.partner }),
+    ...(cmd.file && { fileName: cmd.file }),
+    ...(cmd.at && { at: cmd.at }),
+    ...(cmd.timezone && { timezone: cmd.timezone }),
+  });
   if (r.problem) return { data: r, lines: [`ERROR\t${r.problem}`], code: 1 };
   return {
     data: r,
-    lines: [r.code, ...Object.entries(r.variables).map(([k, x]) => `  {${k}}\t${x}`)],
+    lines: [
+      r.code,
+      ...Object.entries(r.variables).map(([k, x]) => `  {${k}}\t${x}`),
+      ...(r.verdict
+        ? [
+            `${r.verdict.ok ? "OK" : "TOO LONG"}\t${r.verdict.length} of ${r.verdict.maxLength} characters, ${r.verdict.charset}`,
+          ]
+        : []),
+    ],
+    ...(r.verdict && !r.verdict.ok && { code: 1 }),
   };
 }
