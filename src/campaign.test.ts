@@ -14,7 +14,7 @@ test("status is one screen: next action, servers, holds, confirmations", () => {
     name: "xmas",
     state: "live",
     timezone: "America/New_York",
-    next: { what: "late wave", at: "2026-12-26T15:00:00Z" },
+    next: { kind: "late wave", at: "2026-12-26T15:00:00Z" },
     servers: [
       {
         name: "Wolves",

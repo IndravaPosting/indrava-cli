@@ -11,7 +11,7 @@ const TTL = 60_000;
 const WORDS =
   "campaign servers notify calendar completion posts channels media analytics broadcast codes partners login doctor version help";
 const SUB =
-  "create list status timeline logs diff export move pause resume cancel update hold release add remove confirm reject snooze undo-edit clone share shares unshare simulate preset";
+  "create list status timeline logs diff export move pause resume cancel update hold release add remove confirm reject snooze undo-edit clone share shares unshare simulate preset edit unhold promote versions restore";
 
 export function script(shell: string): string {
   const ask = "indrava __complete";

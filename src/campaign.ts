@@ -5,8 +5,8 @@ import { UsageError } from "#/args-error.ts";
 import { planLines } from "#/broadcast.ts";
 import { calendar } from "#/calendar.ts";
 import { type CampaignCmd, list, type Result, show, when, zoneOf } from "#/campaign-args.ts";
-import { create, fileOf, minutes, serverKeys } from "#/campaign-create.ts";
-import { diffLines, editBody } from "#/campaign-edit.ts";
+import { create, fileOf, isExport, minutes, serverKeys } from "#/campaign-create.ts";
+import { diffLines, edit, versionLine } from "#/campaign-edit.ts";
 import { interactive } from "#/campaign-interactive.ts";
 import { loadPresets, presetOf, writePresets } from "#/campaign-presets.ts";
 import { complete, completion } from "#/complete.ts";
@@ -34,7 +34,7 @@ export type Status = {
   test?: boolean;
   state: string;
   timezone?: string;
-  next?: { at?: string; what?: string };
+  next?: { at?: string; kind?: string; detail?: { message?: string } };
   servers?: Row[];
   holds?: Row[];
   confirmations?: Row[];
@@ -55,7 +55,9 @@ const pingOf = (p: unknown): string => {
 export function renderStatus(s: Status, tz = s.timezone ?? "UTC"): string[] {
   const out = [`${s.test ? "TEST " : ""}${s.name ?? "campaign"}  ${s.state}`];
   out.push(
-    s.next ? `next: ${s.next.what ?? "-"} at ${show(s.next.at, tz)}` : "next: nothing planned",
+    s.next
+      ? `next: ${s.next.detail?.message ?? s.next.kind ?? "-"}${s.next.at ? ` at ${show(s.next.at, tz)}` : ""}`
+      : "next: nothing planned",
   );
   const rows = s.servers ?? [];
   if (rows.length) {
@@ -83,6 +85,7 @@ export function renderStatus(s: Status, tz = s.timezone ?? "UTC"): string[] {
 
 type DryRun = {
   name?: string;
+  approval?: string | null;
   startsAt?: string;
   endsAt?: string | null;
   ends?: string;
@@ -124,6 +127,7 @@ export function dryRunLines(
       ? ["TEST campaign: runs for real on the file's test group, never a live partner"]
       : []),
     ...planned,
+    ...(m.approval ? [`APPROVAL each send waits for ${String(m.approval)}`] : []),
     `CAMPAIGN ${String(m.name)} starts ${at(m.startsAt)}, ${ends}`,
     `THEME ${String(m.theme ?? "auto")}`,
     ...(m.holds ?? []).map(
@@ -217,7 +221,19 @@ export async function campaign(c: CampaignCmd, apiUrl: string): Promise<Result> 
       return { data: out.data, lines: [`wrote ${o.output}`] };
     }
     case "edit": {
-      const r = await k.edit(id, await editBody(c, api, apiUrl));
+      const { r, lines } = await edit(c, api, apiUrl);
+      // a dry run also shows the whole plan after the change
+      const plan = r.plan ? dryRunLines(r.plan as DryRun, zoneOf(tz ?? r.campaign?.timezone)) : [];
+      return { data: r, lines: [...lines, ...diffLines(r), ...plan] };
+    }
+    case "versions": {
+      const vs = await k.versions(id);
+      return { data: vs, lines: vs.map((v) => versionLine(v, zoneOf(tz))) };
+    }
+    case "restore": {
+      const v = Number(rest[0]);
+      if (!Number.isInteger(v)) throw new UsageError("restore takes a version number");
+      const r = await k.restore(id, v, { ...w });
       return { data: r, lines: diffLines(r) };
     }
     case "unhold": {
@@ -227,6 +243,9 @@ export async function campaign(c: CampaignCmd, apiUrl: string): Promise<Result> 
     case "promote":
       return json(await k.promote(id, { ...w, name: o.name, tz, at: when(o.at, tz) as string }));
     case "diff":
+      // an exported campaign.json: what `edit -f` would change, as an edit dry run
+      if (isExport(fileOf(o.file as string)))
+        return campaign({ ...c, verb: "edit", dryRun: true }, apiUrl);
       return json(await k.diff(id, fileOf(o.file as string)));
     case "move":
       return json(

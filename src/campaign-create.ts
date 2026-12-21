@@ -33,6 +33,13 @@ export function minutes(text: string, flag = "--for"): number {
   return Number(m[1]) * (m[2] === "h" ? 60 : 1);
 }
 
+/** --lead/--timeout as the API reads them: "1h", "30m", "2d" or groups like "1h30m". */
+export function span(text: string, flag: string): string {
+  if (!/^(\s*\d+\s*[mhd])+\s*$/.test(text))
+    throw new UsageError(`${flag} takes a length like 30m, 2h, 1d or 1h30m`);
+  return text.replace(/\s+/g, "");
+}
+
 export const finder = (api: Api) => async (text: string) =>
   (await api.servers.find(text)) as {
     name: string;
@@ -72,10 +79,10 @@ export async function flagSettings(o: CampaignCmd["o"], api: Api, tz: string) {
     out.confirm = {
       before:
         before.length === 1 && ["all", "none"].includes(before[0] as string) ? before[0] : before,
-      ...(o.lead && { lead: o.lead }),
-      ...(o.timeout && { timeout: o.timeout }),
+      ...(o.lead && { lead: span(o.lead, "--lead") }),
+      ...(o.timeout && { timeout: span(o.timeout, "--timeout") }),
       ...(o["on-timeout"] && { onTimeout: o["on-timeout"] }),
-      ...(o.by && { by: o.by }),
+      ...(o.by && { by: list(o.by) }),
     };
   }
   if (o.spread)

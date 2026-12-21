@@ -3,8 +3,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, expect, test } from "vitest";
 import { campaignArgs } from "#/campaign-args.ts";
-import { createBody, isExport } from "#/campaign-create.ts";
-import { diffLines, editBody } from "#/campaign-edit.ts";
+import { createBody, isExport, span } from "#/campaign-create.ts";
+import { diffLines, edit, editBody, versionLine } from "#/campaign-edit.ts";
 
 const dir = mkdtempSync(join(tmpdir(), "campaign-edit-"));
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
@@ -19,7 +19,10 @@ const exported = {
 };
 const exportFile = join(dir, "campaign.json");
 writeFileSync(exportFile, JSON.stringify(exported));
-const api = { campaign: { export: async () => exported }, servers: { find: async () => [] } };
+const api = {
+  campaign: { export: async () => exported, status: async () => ({ timezone: "UTC" }) },
+  servers: { find: async () => [] },
+};
 const body = (argv: string[]) =>
   editBody(campaignArgs(["campaign", "edit", "xmas", ...argv]), api as never, "https://api");
 
@@ -96,4 +99,77 @@ test("a diff prints one line per change, refusals, and the dry run", () => {
     "REFUSED file: already sent",
     "DRY RUN: nothing changed",
   ]);
+});
+
+test("edit -f export keeps config keys without a field of their own; --notify is sent", async () => {
+  const f = join(dir, "more.json");
+  writeFileSync(
+    f,
+    JSON.stringify({
+      ...exported,
+      config: { ...exported.config, codeProgram: { p: 1 }, pings: "x" },
+    }),
+  );
+  const b = await body(["-f", f, "--notify", "email:a@b.c"]);
+  expect(b.file).toEqual({ group: "partners", campaign: { codeProgram: { p: 1 }, pings: "x" } });
+  expect(b.notify).toEqual(["email:a@b.c"]);
+});
+
+test("--test and --preset are refused on edit; --by is a list; spans are checked", async () => {
+  await expect(body(["--test"])).rejects.toThrow(/promote/);
+  await expect(body(["--preset", "p"])).rejects.toThrow(/create/);
+  expect(
+    (await body(["--confirm", "start", "--by", "a@x.y, b", "--lead", "1h30m"])).confirm,
+  ).toEqual({
+    before: ["start"],
+    by: ["a@x.y", "b"],
+    lead: "1h30m",
+  });
+  await expect(body(["--confirm", "start", "--timeout", "soon"])).rejects.toThrow(/--timeout/);
+  expect(span("2 d", "--lead")).toBe("2d");
+  expect(() => span("1h30", "--lead")).toThrow();
+});
+
+const changed = Object.assign(new Error("changed"), { code: "campaign_changed" });
+const retry = (fields: string[]) => {
+  const sent: unknown[] = [];
+  const a = {
+    ...api,
+    campaign: {
+      ...api.campaign,
+      versions: async () => [
+        { version: 3, at: "2026-12-20T00:00:00Z", fields: ["at"] },
+        { version: 4, at: "2026-12-21T00:00:00Z", by: "sam", fields },
+      ],
+      edit: async (_id: string, b: { version: number }) => {
+        sent.push(b.version);
+        if (b.version === 3) throw changed;
+        return { dryRun: false, version: 5, diff: [] };
+      },
+    },
+  };
+  return {
+    sent,
+    run: () =>
+      edit(campaignArgs(["campaign", "edit", "xmas", "--name", "n"]), a as never, "https://api"),
+  };
+};
+
+test("a 409 is retried once at the new version when the fields changed meanwhile are others", async () => {
+  const t = retry(["theme"]);
+  const { lines } = await t.run();
+  expect(t.sent).toEqual([3, 4]);
+  expect(lines[1]).toBe("v4\t2026-12-21 00:00 UTC\tsam\ttheme");
+});
+
+test("a 409 stops when someone changed the same field", async () => {
+  const t = retry(["name"]);
+  await expect(t.run()).rejects.toThrow(/Not applied: name/);
+  expect(t.sent).toEqual([3]);
+});
+
+test("versions print one line each", () => {
+  expect(versionLine({ version: 2, at: "2026-12-21T10:00:00Z", fields: [] })).toBe(
+    "v2\t2026-12-21 10:00 UTC\t-\t-",
+  );
 });

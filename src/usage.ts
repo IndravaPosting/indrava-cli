@@ -49,7 +49,8 @@ export const USAGE = `indrava <command> [options]
                              a partner's named roles: a post's ping: [name] pings only those
   campaign create -f <file> [--name n] [--at "tomorrow 6pm"] [--tz zone] [--ends d|none] [--test] [--dry-run] [--hold a,b --until d [--on-release send|skip|ask] [--reason t]] [--confirm start,late-waves --lead 1h --timeout 30m --on-timeout hold|send|cancel] [--notify discord:x|email:x|webhook:x] [--spread 10m] [-i]
   campaign list|status|timeline|logs|diff <c> [--at <date>]   a campaign: one screen of state, next action, per-server table, holds
-  campaign edit <c> [--at d] [--only-start] [--tz z] [--ends d|none] [--name n] [--theme t] [--spread 10m|none] [--confirm start,late-waves|none --lead --timeout --on-timeout --by] [--hold a,b --until d --on-release r --reason t] [--unhold a,b] [-f file] [--version n] [--force]
+  campaign edit <c> [--at d] [--only-start] [--tz z] [--ends d|none] [--name n] [--theme t] [--spread 10m|none] [--confirm start,late-waves|none --lead --timeout --on-timeout --by] [--hold a,b --until d --on-release r --reason t] [--unhold a,b] [--notify x] [-f file] [--version n] [--force] [--dry-run]
+  campaign diff <c> -f campaign.json|versions <c>|restore <c> <version> [--dry-run]   review an export, list and restore versions
   campaign unhold <c> <server...>|export <c> [-o campaign.json]|promote <c> --at d [--name n] [--tz z]   create -f takes an exported campaign.json
   campaign move <c> --at d [--only-start]|pause|resume|cancel [--delete-messages] <c>|update <c> -f file [--force]|undo-edit <c> <edit>
   campaign hold <c> <server...> [--until d] [--reason t] [--on-release r]|release <c> <server...> [--now]|add|remove <c> <server...>

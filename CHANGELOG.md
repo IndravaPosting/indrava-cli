@@ -2,6 +2,14 @@
 
 Dates are UTC, the day the version reached npm.
 
+## 0.10.11 (2026-12-21)
+
+- `campaign status` says what is next while a server waits (approval workflow, sending, held); the dry run prints `APPROVAL` when the workspace's approval workflow also holds each send.
+
+## 0.10.10 (2026-12-21)
+
+- `campaign versions`, `campaign restore`, `campaign diff <c> -f export.json`; `edit --dry-run` prints the plan after the change; `edit -f export.json` applies every setting; `--notify` on edit; `--test`/`--preset` on edit refused; `--by` is a list; spans like 1h30m checked; a 409 from a concurrent edit is retried once when the fields do not overlap.
+
 ## 0.10.9 (2026-12-21)
 
 - `campaign edit` (every create option, `--dry-run`, a diff, `--version`, `--force`), `campaign unhold`, `campaign export -o`, `campaign promote`, `campaign move --only-start` (moves everything with the start by default); `create`/`edit -f` take an export.

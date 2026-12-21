@@ -26,6 +26,8 @@ const VERBS: Record<string, Record<string, [number, number, string[]?]>> = {
     export: [1, 1],
     move: [1, 1, ["at"]],
     edit: [1, 1],
+    versions: [1, 1],
+    restore: [2, 2],
     unhold: [2, Number.POSITIVE_INFINITY],
     promote: [1, 1, ["at"]],
     pause: [1, 1],
@@ -63,7 +65,8 @@ const USAGE: Record<string, string> = {
   campaign:
     "indrava campaign create -f <file> [--name n] [--at <date>] [--tz zone] [--ends <date>|none] [--test] [--dry-run] [--hold a,b --until <date> [--on-release send|skip|ask] [--reason t]] [--confirm start,late-waves --lead 1h --timeout 30m --on-timeout hold|send|cancel] [--notify discord:x|email:x|webhook:x] [--spread 10m] [-i]\n" +
     "       indrava campaign list | status|timeline|logs|diff <c> [--at <date>] | export <c> [-o file] | move <c> --at <date> [--only-start] | promote <c> --at d [--name n] [--tz z] | pause|resume <c> | cancel <c> [--delete-messages]\n" +
-    "       indrava campaign edit <c> [--at d] [--only-start] [--tz z] [--ends d|none] [--name n] [--theme t] [--spread 10m] [--confirm start,late-waves|none --lead --timeout --on-timeout --by] [--hold a,b --until d --on-release r --reason t] [--unhold a,b] [-f file] [--version n] | unhold <c> <server...>\n" +
+    "       indrava campaign edit <c> [--at d] [--only-start] [--tz z] [--ends d|none] [--name n] [--theme t] [--spread 10m] [--confirm start,late-waves|none --lead --timeout --on-timeout --by] [--hold a,b --until d --on-release r --reason t] [--unhold a,b] [--notify x] [-f file] [--version n] [--force] [--dry-run] | unhold <c> <server...>\n" +
+    "       indrava campaign diff <c> -f campaign.json | versions <c> | restore <c> <version> [--dry-run]\n" +
     "       indrava campaign update <c> -f <file> [--force] | hold <c> <server...> [--until d] [--reason t] [--on-release r] | release <c> <server...> [--now] | add|remove <c> <server...>\n" +
     "       indrava campaign clone <c> [--name n] [--at d] | simulate <c> --from d --to d | share <c> | shares <c> | unshare <c> [share-id|all] | preset save <name> [flags] | preset list | preset rm <name>  (create takes --preset <name>; servers are names, @tag or @alias)\n" +
     "       indrava campaign confirm <c> [--action start] [--without a,b] | reject <c> --reason t | snooze <c> [--for 30m] | undo-edit <c> <edit>",
