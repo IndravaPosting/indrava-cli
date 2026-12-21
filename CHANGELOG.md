@@ -2,6 +2,10 @@
 
 Dates are UTC, the day the version reached npm.
 
+## 0.10.4 (2026-12-21)
+
+- `campaign create --dry-run`: a server sent in a late wave (`--hold`, a standing server hold or the file's) shows its code as of its release, the time the server's answer gives; CODE times are the clock of the zone they name (before: UTC with the zone's name).
+
 ## 0.10.3 (2026-12-21)
 
 - `campaign create --dry-run`: each CODE line resolves at that server's own send time (the campaign start; a held server its release), so `send`, `{mon}{dd}` and the window match what the real run mints.

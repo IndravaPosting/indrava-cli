@@ -103,11 +103,7 @@ export async function createBody(c: CampaignCmd, api: Api, apiUrl: string) {
           at: new Date(at),
           test: o.test,
         });
-        // each server's code as it is minted: at the start, a held one at its release
-        const sendAtOf: Record<string, Date> = {};
-        for (const h of (config.holds ?? []) as { server: string; until?: string }[])
-          if (h.until) sendAtOf[h.server] = new Date(h.until);
-        return planOf(r, await checkBroadcast(api, r, { sendAt: new Date(at), sendAtOf }));
+        return planOf(r, await checkBroadcast(api, r, { sendAt: new Date(at) }));
       })()
     : undefined;
   if (plan && !plan.ready && !c.dryRun)
@@ -139,8 +135,21 @@ export async function create(c: CampaignCmd, api: Api, apiUrl: string) {
   const made = (await api.campaign.create({ ...body, ...(dryRun && { dryRun }) })) as {
     id?: string;
     name?: string;
+    lateWaves?: { server: string; at?: string }[];
   };
+  // a server sent in a late wave (held, standing hold or the file's) gets its code as of its
+  // release: the server's answer says when, so the plan's codes are asked again for those times
+  const sendAtOf = Object.fromEntries(
+    (made.lateWaves ?? []).filter((w) => w.at).map((w) => [w.server, new Date(w.at as string)]),
+  );
+  const replanned =
+    plan && Object.keys(sendAtOf).length
+      ? planOf(
+          plan.prepared,
+          await checkBroadcast(api, plan.prepared, { sendAt: new Date(body.at), sendAtOf }),
+        )
+      : plan;
   if (!dryRun && made.id)
     for (const to of notify) await api.notifications.subscribe({ campaign: made.id, to });
-  return { made, notify, tz: body.tz, plan: plan as BroadcastPlan | undefined, names };
+  return { made, notify, tz: body.tz, plan: replanned as BroadcastPlan | undefined, names };
 }
