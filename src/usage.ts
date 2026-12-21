@@ -36,6 +36,8 @@ export const USAGE = `indrava <command> [options]
   broadcast edit|reply -f x.yaml <post-id> [--id n]   run one of the file's edits or replies now
                              all: [--var name=value] over the file's vars, [--yes]
   broadcast export <post-id>   a sent post as such a file
+  broadcast themes -f x.yaml   the file's themes (seasonal variants), the parts each patches and the days the calendar gives each
+                             plan|preview|send also take [--at 2026-12-20] [--theme name|auto|none]: the day a theme is picked for
   broadcast schema [--codes]   every card block and its keys, or the "codes" object, as the API checks them
   codes list|get <id>|revoke <id>|extend <id> --ends <when>|deactivate|export [--csv]|leaderboard
                              list: [--post <id> [--table]] [--file <name>] [--group <name>] [--season <s>] [--state s] [--server key] [--test true]

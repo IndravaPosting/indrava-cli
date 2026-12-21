@@ -2,6 +2,11 @@
 
 Dates are UTC, the day the version reached npm.
 
+## 0.7.0
+
+- `broadcast plan|preview|send` take `--at <date>` and `--theme <name|auto|none>` (a file's themes are seasonal variants of its base; the output names the theme); `broadcast themes -f file` lists the themes and the days the workspace calendar gives each. Needs `@indrava/sdk` 0.5.0.
+- `broadcast diff|apply|edit|reply` use the theme the sent post went out in; `plan` checks every theme and names the block or button of a bad link. Needs `@indrava/sdk` 0.5.0.
+
 ## 0.6.7
 
 - Runs on `@indrava/sdk` 0.4.5 (edit dry runs with a per-partner preview, a send's rendered content).

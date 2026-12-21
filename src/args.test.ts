@@ -410,3 +410,13 @@ test("members invite-link create and keys request-scopes", () => {
     input: { scopes: ["members:write", "posts:read"] },
   });
 });
+
+test("broadcast --at and --theme, and the themes verb", () => {
+  expect(p("broadcast plan -f x.yaml --at 2026-12-20 --theme christmas")).toMatchObject({
+    verb: "plan",
+    theme: "christmas",
+    at: new Date("2026-12-20T12:00:00Z"),
+  });
+  expect(p("broadcast themes -f x.yaml")).toMatchObject({ verb: "themes", file: "x.yaml" });
+  expect(() => p("broadcast plan -f x.yaml --at soon")).toThrow(UsageError);
+});

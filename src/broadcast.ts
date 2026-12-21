@@ -14,6 +14,7 @@ import {
   type editSummary,
   exportSentBroadcast,
   jumpLinks,
+  listThemes,
   type Part,
   type PreparedBroadcast,
   type Problem,
@@ -72,6 +73,7 @@ function planLines(r: PreparedBroadcast, c: BroadcastCheck): string[] {
       .filter(Boolean)
       .join("\t");
   return [
+    ...(Object.keys(r.m.themes ?? {}).length ? [`THEME\t${r.theme ?? "none"}`] : []),
     `${r.m.name} → ${r.group.name}${r.to.test ? " (test)" : ""}: ${picked.length} partner${picked.length === 1 ? "" : "s"}${picked.length ? ` (${picked.join(", ")})` : ""}`,
     ...r.m.parts.map(line),
     ...r.m.edits.map(
@@ -143,7 +145,12 @@ export async function broadcast(cmd: Broadcast, apiUrl: string, follow: Follow):
   const io = broadcastHost(apiUrl);
   const confirm = (q: string) => ask(q, cmd.yes);
   const file = cmd.file as string;
-  const run = { vars: cmd.vars, test: cmd.test };
+  const run = {
+    vars: cmd.vars,
+    test: cmd.test,
+    ...(cmd.at && { at: cmd.at }),
+    ...(cmd.theme && { theme: cmd.theme }),
+  };
 
   if (cmd.verb === "export") {
     const yaml = await exportSentBroadcast(client, io, cmd.post as string);
@@ -176,6 +183,24 @@ export async function broadcast(cmd: Broadcast, apiUrl: string, follow: Follow):
     };
   }
 
+  if (cmd.verb === "themes") {
+    const t = await listThemes(client, io, file, {
+      vars: cmd.vars,
+      year: cmd.at?.getUTCFullYear(),
+    });
+    return {
+      data: t,
+      lines: [
+        `theme: ${t.choice} (${t.timezone}, ${t.year})`,
+        ...t.themes.map(
+          (x) =>
+            `${x.name}\t${x.parts.join(", ") || "no parts"}\t${x.dates.join(" ") || "no day in the calendar"}`,
+        ),
+        ...(t.themes.length ? [] : ["The file has no themes"]),
+      ],
+    };
+  }
+
   if (cmd.verb === "preview") {
     const p = await previewBroadcast(client, io, file, {
       ...run,
@@ -189,8 +214,14 @@ export async function broadcast(cmd: Broadcast, apiUrl: string, follow: Follow):
         return draw(page(p.who, p.parts as unknown as Shown[], width), cmd.out, width);
       })();
     return {
-      data: { partner: p.partner, parts: p.parts, ...(written && { file: written }) },
+      data: {
+        partner: p.partner,
+        theme: p.theme,
+        parts: p.parts,
+        ...(written && { file: written }),
+      },
       lines: [
+        ...(p.theme ? [`THEME\t${p.theme}`] : []),
         ...(written ? [`Wrote ${written}`] : [JSON.stringify(p.parts, null, 2)]),
         ...p.missing.map((x) => `ERROR\t${x}`),
       ],

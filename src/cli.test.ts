@@ -2,7 +2,11 @@ import { execFile } from "node:child_process";
 import { createServer, type IncomingMessage } from "node:http";
 import type { AddressInfo } from "node:net";
 import { promisify } from "node:util";
-import { afterAll, beforeAll, expect, test } from "vitest";
+import { afterAll, beforeAll, expect, test, vi } from "vitest";
+
+// each test starts the real CLI as a process: on a build box running every check at once that
+// takes seconds, not the default 5
+vi.setConfig({ testTimeout: 30_000 });
 
 // the whole command against a local stand-in for the API; $INDRAVA_CLI runs the packed bundle
 const bin = process.env.INDRAVA_CLI ?? new URL("main.ts", import.meta.url).pathname;

@@ -13,6 +13,7 @@ export const VERBS = [
   "reply",
   "export",
   "schema",
+  "themes",
 ];
 export type Broadcast = {
   verb: string;
@@ -26,6 +27,10 @@ export type Broadcast = {
   /** preview --test: make the file's codes as test codes and show them */
   mint: boolean;
   partner?: string;
+  /** plan, preview, send: the day to show or send as (a theme is picked by it) */
+  at?: Date;
+  /** plan, preview, send: a theme's name, "auto" or "none" */
+  theme?: string;
   out?: string;
   mobile: boolean;
   /** schema: the `codes` object instead of the card block */
@@ -61,6 +66,8 @@ export function broadcastArgs(argv: string[]): Broadcast & { name: "broadcast"; 
   return {
     name: "broadcast",
     verb,
+    ...(v.at && { at: day(v.at) }),
+    ...(v.theme && { theme: v.theme }),
     vars,
     test: v.test,
     again: v.again,
@@ -79,6 +86,13 @@ export function broadcastArgs(argv: string[]): Broadcast & { name: "broadcast"; 
     ...(v["api-url"] && { apiUrl: v["api-url"] }),
   };
 }
+/** `2026-12-20` is that day (noon UTC, the same local day nearly everywhere); a full time is itself. */
+const day = (v: string): Date => {
+  const at = new Date(/^\d{4}-\d\d-\d\d$/.test(v) ? `${v}T12:00:00Z` : v);
+  if (Number.isNaN(+at))
+    throw new UsageError(`--at ${v} is no date: use 2026-12-20 or a time with its offset`);
+  return at;
+};
 const read = (args: string[]) =>
   parseArgs({
     args,
@@ -95,6 +109,8 @@ const read = (args: string[]) =>
       json: { type: "boolean", default: false },
       yes: { type: "boolean", default: false },
       partner: { type: "string" },
+      at: { type: "string" },
+      theme: { type: "string" },
       out: { type: "string" },
       id: { type: "string" },
       timeout: { type: "string" },
