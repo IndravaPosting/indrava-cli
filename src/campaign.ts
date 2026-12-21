@@ -106,7 +106,25 @@ export async function campaign(c: CampaignCmd, apiUrl: string): Promise<Result> 
     case "create": {
       if (o.interactive) return interactive(c, api);
       const { made, tz: zone } = await create(c, api);
-      return { data: made, lines: [`times in ${zone}`, JSON.stringify(made, null, 2)] };
+      const m = made as Record<string, unknown>;
+      if (m.dryRun !== true)
+        return { data: made, lines: [`times in ${zone}`, JSON.stringify(made, null, 2)] };
+      // a dry run reads like the plan: what it would make, then the full answer
+      const at = (v: unknown) => (v ? show(String(v), zone) : "-");
+      const holds = (m.holds as { server?: string; until?: string; reason?: string }[]) ?? [];
+      return {
+        data: made,
+        lines: [
+          `DRY RUN: nothing saved (times in ${zone})`,
+          `CAMPAIGN ${String(m.name)} starts ${at(m.startsAt)}, ends ${at(m.endsAt)}`,
+          `THEME ${String(m.theme ?? "auto")}`,
+          ...holds.map(
+            (h) => `HOLD ${h.server} until ${at(h.until)}${h.reason ? ` (${h.reason})` : ""}`,
+          ),
+          m.confirmAt ? `CONFIRM start asked at ${at(m.confirmAt)}` : "CONFIRM none",
+          JSON.stringify(m.preview, null, 2),
+        ],
+      };
     }
     case "list": {
       const rows = await k.list({});

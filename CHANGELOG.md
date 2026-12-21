@@ -2,6 +2,10 @@
 
 Dates are UTC, the day the version reached npm.
 
+## 0.10.1
+
+- `indrava campaign create --dry-run` prints what it would make: start and end, theme, each hold with its release time, and when the start is confirmed; it saves nothing. A file's own `themes` and `theme` work in `campaign create` as in `broadcast plan`. A second create of a name that is still live is refused ("use update or clone").
+
 ## 0.10.0
 
 - `indrava campaign create|list|status|timeline|logs|diff|export|move|pause|resume|cancel|update|hold|release|add|remove|confirm|reject|snooze|undo-edit`, `indrava servers hold|holds|find`, `indrava notify add|list|remove` and `indrava calendar [--days 14]`: campaigns with natural dates (`--at "tomorrow 6pm"`), holds, confirmations and notifications; `-i` asks the questions and ends with the plan; every one takes `--json` and `--dry-run`. Needs `@indrava/sdk` with campaigns.
