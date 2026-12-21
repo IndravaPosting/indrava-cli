@@ -2,6 +2,10 @@
 
 Dates are UTC, the day the version reached npm.
 
+## 0.6.2
+
+- Runs on `@indrava/sdk` 0.4.0.
+
 ## 0.6.1
 
 - `servers set-code --csv file --yes` saves (the `--yes` was lost, also as a global `--yes` before the command); the dry run checks each row with the API's rule (A-Z, 0-9, at most 12, one word per server) and prints the problem on that row.

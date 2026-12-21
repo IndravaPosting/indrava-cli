@@ -1358,7 +1358,7 @@ export type Operations = {
   /** Try a code pattern */
   "broadcasts.codes.pattern": { input: ({ pattern: string; serverKey?: string; groupId?: string; at?: string; timezone?: string; season?: string; discount?: { type: "percent" | "amount"; value: number }; values?: Record<string, string>; charset?: string; maxLength?: number; partnerKey?: string; fileName?: string }); output: ({ code: string; variables: Record<string, string>; problem?: string } & Record<string, unknown>) };
   /** A broadcast post with its discount codes */
-  "broadcasts.codes.post": { input: ({ postId: string }); output: { id: string; status: string; scheduledAt: string | null; codes: ({ codeId: string; serverKey: string | null; partnerId: string | null; group: string | null; code: string | null; state: string; providerRef: string | null; window: { startsAt: string; endsAt: string; expiresAt: string | null }; redemptions: number; revenue: number | null; reach: { clicks: number; messages: number }; rate: number | null; rateBy: "clicks" | "messages" | null; test: boolean; currency: string | null; id: string; server: string | null; startsAt: string; endsAt: string })[] } };
+  "broadcasts.codes.post": { input: ({ postId: string }); output: { id: string; status: string; scheduledAt: string | null; codes: ({ codeId: string; serverKey: string | null; partnerId: string | null; group: string | null; code: string | null; state: string; providerRef: string | null; window: { startsAt: string; endsAt: string; expiresAt: string | null }; redemptions: number; revenue: number | null; reach: { clicks: number; messages: number }; rate: number | null; rateBy: "clicks" | "messages" | null; test: boolean; currency: string | null; id: string; server: string | null; startsAt: string; endsAt: string; mintedAt: string | null })[] } };
   /** Make a file's codes as test codes, for a preview */
   "broadcasts.codes.previewMint": { input: ({ codes: Record<string, unknown>; groupId: string; partnerIds?: (string)[]; fileName: string }); output: ({ serverKey: string | null; code: string | null; url: string | null; deal: string | null; endsAt: string; fallback: boolean })[] };
   /** Delete a saved code program */
@@ -1416,7 +1416,7 @@ export type Operations = {
   /** A broadcast post's live values */
   "broadcasts.live.values.get": { input: ({ postId: string }); output: { values: Record<string, string | number>; perPartner: Record<string, Record<string, string | number>> } };
   /** Set a broadcast post's live values */
-  "broadcasts.live.values.set": { input: ({ postId: string }) & ({ values?: Record<string, string | number>; perPartner?: Record<string, Record<string, string | number>> }); output: { values: Record<string, string | number>; perPartner: Record<string, Record<string, string | number>> } };
+  "broadcasts.live.values.set": { input: ({ postId: string }) & ({ values?: Record<string, string | number>; perPartner?: Record<string, Record<string, string | number>> }); output: { values: Record<string, string | number>; perPartner: Record<string, Record<string, string | number>>; nextEditAt: string } };
   /** Get a saved broadcast message */
   "broadcasts.messages.get": { input: ({ id: string }); output: { id: string; clientId: string | null; name: string; tags: (string)[]; content: string; embeds: ({ title?: string; description?: string; url?: string; color?: number; timestamp?: string; footer?: { text?: string; icon_url?: string; icon_file?: number | string }; image?: { url?: string; file?: number | string; description?: string }; thumbnail?: { url?: string; file?: number | string; description?: string }; author?: { name?: string; url?: string; icon_url?: string; icon_file?: number | string }; fields?: ({ name: string; value: string; inline?: boolean })[] })[]; buttons: ({ label: string; url: string; emoji?: string })[]; defaultVariables: Record<string, string | number | boolean | null>; inputs: ({ name: string; required: boolean; description?: string })[]; serverPolicy?: Record<string, unknown> | null; audience?: "live" | "test" | null; version: number; createdAt: string; updatedAt: string } };
   /** List saved broadcast messages */
@@ -2697,6 +2697,8 @@ export type CallOptions = {
   headers?: Record<string, string>;
   /** Sent as `Idempotency-Key`; makes a write safe to retry. Honoured by posts.save and members.invite. */
   idempotencyKey?: string;
+  /** Anything (a trace id, a feature name): handed back to `onRequest`, `onResponse` and `onRetry` for this call. */
+  context?: unknown;
   /** Milliseconds before the call fails with code TIMEOUT. */
   timeout?: number;
   /** Overrides the client's retry policy for this call; false turns it off. */
