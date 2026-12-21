@@ -2,6 +2,10 @@
 
 Dates are UTC, the day the version reached npm.
 
+## 0.6.6
+
+- Runs on `@indrava/sdk` 0.4.4: `plan` and `preview` refuse an empty or not-http(s) `{value.x}` link or button.
+
 ## 0.6.5
 
 - Runs on `@indrava/sdk` 0.4.3: `preview --test --mint` retries a failed test code; `plan` stops an empty `{value.x}` link or button.
