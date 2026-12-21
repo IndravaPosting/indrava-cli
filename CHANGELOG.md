@@ -2,6 +2,10 @@
 
 Dates are UTC, the day the version reached npm.
 
+## 0.6.7
+
+- Runs on `@indrava/sdk` 0.4.5 (edit dry runs with a per-partner preview, a send's rendered content).
+
 ## 0.6.6
 
 - Runs on `@indrava/sdk` 0.4.4: `plan` and `preview` refuse an empty or not-http(s) `{value.x}` link or button.
