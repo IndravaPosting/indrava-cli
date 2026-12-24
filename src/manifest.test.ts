@@ -18,6 +18,34 @@ test("broadcast and unsend options", () => {
     parse(["posts", "unsend", "p1", "--partner", "a,b", "--part", "2", "--yes"]),
   ).toMatchObject({ name: "posts unsend", id: "p1", partners: ["a", "b"], part: 2, yes: true });
   expect(() => parse(["posts", "unsend", "p1", "--part", "0"])).toThrow(UsageError);
+  // several partners after one flag
+  expect(parse(["posts", "unsend", "p1", "--partner", "a", "b", "c", "--yes"])).toMatchObject({
+    id: "p1",
+    partners: ["a", "b", "c"],
+    yes: true,
+  });
+  expect(
+    parse(["posts", "resend", "p1", "--partner", "a", "b", "--parts", "1,2", "--dry-run"]),
+  ).toMatchObject({
+    name: "posts resend",
+    id: "p1",
+    partners: ["a", "b"],
+    parts: [1, 2],
+    dryRun: true,
+    force: false,
+  });
+  expect(() => parse(["posts", "resend", "p1"])).toThrow(UsageError);
+  expect(() => parse(["posts", "resend", "p1", "--partner", "a", "--parts", "0"])).toThrow(
+    UsageError,
+  );
+  expect(
+    parse(["broadcast", "send", "-f", "x.yaml", "--only", "acme", "Bolt HQ", "--yes"]),
+  ).toMatchObject({ verb: "send", file: "x.yaml", only: ["acme", "Bolt HQ"], yes: true });
+  expect(() => parse(["broadcast", "preview", "-f", "x.yaml", "--only", "a"])).toThrow(UsageError);
+  expect(parse(["broadcasts", "posts", "retry-failed", "p1", "--dry-run"])).toMatchObject({
+    id: "broadcasts.posts.retryFailed",
+    input: { postId: "p1", dryRun: true },
+  });
 });
 
 test("servers set-code and codes pattern take their words", () => {

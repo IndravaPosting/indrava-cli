@@ -21,12 +21,23 @@ export function readData(data: string): Record<string, unknown> {
   return parsed as Record<string, unknown>;
 }
 
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+/** An id as a table shows it: its first 8 characters, which the API takes in an address. */
+export const shortId = (v: unknown) => (typeof v === "string" && UUID.test(v) ? v.slice(0, 8) : v);
+/** Lists whose rows' `id` the API takes short (the kinds of apps/api/src/routes/id-prefix.ts). */
+export const SHORT_ID_LISTS =
+  /^\/(posts|posts\/(campaigns|series|[^/]+\/(targets|comments))|channels|sets|media|clients|tags|campaigns|broadcasts\/(partners|groups|messages|templates|series|runs|sends|webhooks|campaigns|scheduled-edits|posts\/[^/]+\/scheduled-edits))(\?|$)/;
+
 // a row per item: its plain values, tab-separated (--json has everything)
 export const cell = (v: unknown) => (v === null || typeof v === "object" ? [] : [String(v)]);
-export const rows = (data: unknown): string[] =>
+export const rows = (data: unknown, short = false): string[] =>
   Array.isArray(data)
     ? data.map((row) =>
-        row && typeof row === "object" ? Object.values(row).flatMap(cell).join("\t") : String(row),
+        row && typeof row === "object"
+          ? Object.entries(row)
+              .flatMap(([k, v]) => cell(short && k === "id" ? shortId(v) : v))
+              .join("\t")
+          : String(row),
       )
     : data === undefined
       ? ["Done"]

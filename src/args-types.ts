@@ -1,10 +1,14 @@
 import type { When } from "@indrava/sdk";
-import type { Broadcast, Unsend } from "#/broadcast-args.ts";
+import type { Broadcast, Resend, Unsend } from "#/broadcast-args.ts";
+import type { Edits } from "#/broadcast-edits-args.ts";
+import type { Stages } from "#/broadcast-stages-args.ts";
 import type { CampaignCmd } from "#/campaign-args.ts";
 import type { CodesTool } from "#/codes-args.ts";
 import type { CodesPrograms } from "#/codes-programs-args.ts";
 import type { OperationId } from "#/operations.ts";
 import type { PartnerRoles } from "#/partner-roles-args.ts";
+import type { Caption } from "#/posts-caption-args.ts";
+import type { PostsChannels } from "#/posts-channels-args.ts";
 
 // dryRun: print the request a write would send instead of sending it
 // yes: --yes, skips the confirmation of a publish to many (or "all") channels
@@ -54,6 +58,27 @@ export type Command = Common &
         fields: Record<string, string>;
         clientName?: string;
         expiresIn?: number;
+        // with invite: the set (id or name) the connected channel joins, and the channel
+        // whose post template it starts with
+        addToSet?: string;
+        templateFrom?: string;
+      }
+    // channel-sets add|remove <set> <channel…> (channel-sets.ts)
+    | {
+        name: "channel-sets";
+        // template: the set's default template (shown, or set with templateFrom, file or clear);
+        // announce: `channels` holds destination ids (or "none") for the set, or for a client
+        // delete: the whole set; `confirm`: asked as `remove <set>` without a channel, so it asks
+        verb: "add" | "remove" | "delete" | "template" | "announce";
+        confirm?: boolean;
+        set: string;
+        channels: string[];
+        templateFrom?: string;
+        applyToScheduled: boolean;
+        file?: string;
+        provider?: string;
+        clear?: boolean;
+        client?: boolean;
       }
     // cache: a file sent before (same sha256) is not sent again
     | { name: "media upload"; file: string; cache: boolean }
@@ -69,11 +94,17 @@ export type Command = Common &
         timezone?: string;
         dryRun: boolean;
         batchKey?: string;
+        allowDuplicate?: boolean;
       }
     | { name: "login"; key: boolean }
     // one file that plans, previews, sends, edits and exports a partner broadcast
     | (Broadcast & { name: "broadcast"; wait: Wait })
     | (Unsend & { name: "posts unsend" })
+    | (Edits & { name: "broadcast edits" })
+    | (Stages & { name: "broadcast stages" })
+    | (Caption & { name: "posts caption" })
+    | (Resend & { name: "posts resend" })
+    | PostsChannels
     | CodesTool
     | CodesPrograms
     | PartnerRoles

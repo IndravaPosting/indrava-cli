@@ -11,6 +11,8 @@ export type CampaignCmd = {
   o: Flags;
   json: boolean;
   dryRun: boolean;
+  /** `--yes` (args.ts takes it off any command): go ahead without asking */
+  yes?: boolean;
   apiUrl?: string;
 };
 
@@ -35,8 +37,9 @@ const VERBS: Record<string, Record<string, [number, number, string[]?]>> = {
     cancel: [1, 1],
     update: [1, 1, ["file"]],
     hold: [2, Number.POSITIVE_INFINITY],
-    release: [2, Number.POSITIVE_INFINITY],
-    add: [2, Number.POSITIVE_INFINITY],
+    // one positional with --again alone (campaign.ts checks)
+    release: [1, Number.POSITIVE_INFINITY],
+    add: [1, Number.POSITIVE_INFINITY],
     remove: [2, Number.POSITIVE_INFINITY],
     confirm: [1, 1],
     reject: [1, 1, ["reason"]],
@@ -63,11 +66,12 @@ const VERBS: Record<string, Record<string, [number, number, string[]?]>> = {
 
 const USAGE: Record<string, string> = {
   campaign:
-    "indrava campaign create -f <file> [--name n] [--at <date>] [--tz zone] [--ends <date>|none] [--test] [--dry-run] [--hold a,b --until <date> [--on-release send|skip|ask] [--reason t]] [--confirm start,late-waves --lead 1h --timeout 30m --on-timeout hold|send|cancel] [--notify discord:x|email:x|webhook:x] [--spread 10m] [-i]\n" +
+    "indrava campaign create -f <file> [--name n] [--at <date>] [--tz zone] [--ends <date>|none] [--test] [--dry-run] [--exclude a,b | --only a,b] [--hold a,b --until <date> [--on-release send|skip|ask] [--reason t]] [--confirm start,late-waves --lead 1h --timeout 30m --on-timeout hold|send|cancel] [--notify discord:x|email:x|webhook:x] [--spread 10m] [-i]\n" +
     "       indrava campaign list | status|timeline|logs|diff <c> [--at <date>] | export <c> [-o file] | move <c> --at <date> [--only-start] | promote <c> --at d [--name n] [--tz z] | pause|resume <c> | cancel <c> [--delete-messages]\n" +
-    "       indrava campaign edit <c> [--at d] [--only-start] [--tz z] [--ends d|none] [--name n] [--theme t] [--spread 10m] [--confirm start,late-waves|none --lead --timeout --on-timeout --by] [--hold a,b --until d --on-release r --reason t] [--unhold a,b] [--notify x] [-f file] [--version n] [--force] [--dry-run] | unhold <c> <server...>\n" +
+    "       indrava campaign edit <c> [--at d] [--only-start] [--tz z] [--ends d|none] [--name n] [--theme t] [--spread 10m] [--confirm start,late-waves|none --lead --timeout --on-timeout --by] [--hold a,b --until d --on-release r --reason t] [--unhold a,b] [--exclude a,b] [--include a,b] [--only a,b|none] [--notify x] [-f file] [--version n] [--force] [--dry-run] | unhold <c> <server...>\n" +
     "       indrava campaign diff <c> -f campaign.json | versions <c> | restore <c> <version> [--dry-run]\n" +
-    "       indrava campaign update <c> -f <file> [--force] | hold <c> <server...> [--until d] [--reason t] [--on-release r] | release <c> <server...> [--now] | add|remove <c> <server...>\n" +
+    "       indrava campaign update <c> -f <file> [--force] | hold <c> <server...> [--until d] [--reason t] [--on-release r] | release <c> <server...> [--now] [--again key,key] [--yes] | add <c> <server...> [--now] [--again key,key] [--yes] | remove <c> <server...>\n" +
+    "       after the first send, release|unhold|add show who gets the message and ask (--yes: no question; --dry-run: show and stop); a server that has it is never sent it again unless --again names its key\n" +
     "       indrava campaign clone <c> [--name n] [--at d] | simulate <c> --from d --to d | share <c> | shares <c> | unshare <c> [share-id|all] | preset save <name> [flags] | preset list | preset rm <name>  (create takes --preset <name>; servers are names, @tag or @alias)\n" +
     "       indrava campaign confirm <c> [--action start] [--without a,b] | reject <c> --reason t | snooze <c> [--for 30m] | undo-edit <c> <edit>",
   servers:
@@ -94,6 +98,9 @@ const read = (args: string[]) =>
       tz: { type: "string" },
       ends: { type: "string" },
       hold: { type: "string" },
+      exclude: { type: "string" },
+      only: { type: "string" },
+      include: { type: "string" },
       until: { type: "string" },
       "on-release": { type: "string" },
       reason: { type: "string" },
@@ -117,6 +124,7 @@ const read = (args: string[]) =>
       "delete-messages": { type: "boolean", default: false },
       force: { type: "boolean", default: false },
       now: { type: "boolean", default: false },
+      again: { type: "string" },
       action: { type: "string" },
       without: { type: "string" },
       for: { type: "string" },

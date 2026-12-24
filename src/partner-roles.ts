@@ -23,7 +23,11 @@ export async function partnerRoles(cmd: PartnerRoles, apiUrl: string) {
       );
       const want = cmd.partner?.toLowerCase();
       const hit = all.filter(
-        (p) => !want || [p.id, p.key, p.name].some((x) => x?.toLowerCase() === want),
+        (p) =>
+          !want ||
+          [p.id, p.key, p.name].some((x) => x?.toLowerCase() === want) ||
+          // the short id tables print
+          (/^[0-9a-f]{8}[0-9a-f-]*$/.test(want) && p.id.startsWith(want)),
       );
       if (!hit.length) throw new UsageError(`No partner matches "${cmd.partner}"`);
       const ids = hit.map((p) => p.id);

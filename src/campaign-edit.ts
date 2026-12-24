@@ -80,6 +80,10 @@ export async function editBody(c: CampaignCmd, api: Api, apiUrl: string): Promis
   // the server upserts: a server already held keeps its hold, changed in place
   if (settings.holds) body.holdsAdd = settings.holds as CampaignEdit["holdsAdd"];
   if (o.unhold) body.holdsRemove = await serverKeys(api, list(o.unhold) ?? []);
+  // --exclude adds to the servers left out, --include takes them back, --only replaces the only-list
+  if (settings.exclude) body.excludeAdd = settings.exclude as string[];
+  if (settings.only) body.only = settings.only as string[];
+  if (o.include) body.include = await serverKeys(api, list(o.include) ?? []);
   const version = o.version ? Number(o.version) : (cur.version as number | undefined);
   if (o.version && !Number.isInteger(version)) throw new UsageError("--version takes a number");
   return { ...body, ...(version !== undefined && { version }), ...(c.dryRun && { dryRun: true }) };
@@ -102,7 +106,15 @@ export const diffLines = (r: CampaignDiff): string[] => [
 const touched = (b: CampaignEdit) =>
   Object.keys(b)
     .filter((k) => !["version", "dryRun", "force", "onlyStart"].includes(k))
-    .map((k) => (k.startsWith("holds") ? "holds" : k === "endsAt" ? "ends" : k));
+    .map((k) =>
+      k.startsWith("holds")
+        ? "holds"
+        : k === "endsAt"
+          ? "ends"
+          : ["excludeAdd", "include"].includes(k)
+            ? "exclude"
+            : k,
+    );
 
 export const versionLine = (v: CampaignVersion, tz = "UTC") =>
   `v${v.version}\t${show(v.at, tz)}\t${v.by ?? "-"}\t${v.fields.join(",") || "-"}`;

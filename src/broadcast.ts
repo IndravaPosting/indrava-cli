@@ -19,7 +19,9 @@ import {
   type PreparedBroadcast,
   type Problem,
   page,
+  pingCheckLine,
   planBroadcast,
+  planBroadcastOnly,
   previewBroadcast,
   replyBroadcast,
   type Shown,
@@ -28,9 +30,11 @@ import {
 } from "@indrava/sdk";
 import { UsageError } from "#/args-error.ts";
 import type { Broadcast } from "#/broadcast-args.ts";
+import { type State, type Summary, stateLines, summaryLine } from "#/broadcast-edits.ts";
 import { draw } from "#/discord-html.ts";
 import { host } from "#/manifest.ts";
 import { upload } from "#/prepared.ts";
+import { shortId } from "#/request-helpers.ts";
 import { api, sdk } from "#/session.ts";
 
 export { groupFor } from "@indrava/sdk";
@@ -96,6 +100,7 @@ export function planLines(r: PreparedBroadcast, c: BroadcastCheck): string[] {
           ].join(", ") || "nobody"
         }`,
     ),
+    ...pingCheckLine(c.pingCheck),
     ...codeLines(c.codes).lines,
     ...c.problems.map(say),
     c.errors.length ? `${c.errors.length} to fix: nothing would be sent` : "Ready to send",
@@ -121,7 +126,9 @@ const find = (
 const edited = (s: ReturnType<typeof editSummary>) => ({
   lines: [
     `${s.edited} of ${s.total} messages edited`,
-    ...s.failed.map((r) => `FAILED\tpart ${r.partIndex + 1}\t${r.partnerId}\t${r.reason ?? ""}`),
+    ...s.failed.map(
+      (r) => `FAILED\tpart ${r.partIndex + 1}\t${shortId(r.partnerId)}\t${r.reason ?? ""}`,
+    ),
   ],
   code: s.exitCode,
 });
@@ -164,29 +171,70 @@ export async function broadcast(cmd: Broadcast, apiUrl: string, follow: Follow):
     type Row = {
       partIndex: number;
       partnerName: string | null;
+      serverKey?: string | null;
       status: string;
       pinged?: string[];
       pingedActual?: { roles: string[]; everyone: boolean } | null;
       pingMismatch?: string[];
     };
-    const rows = (await client.broadcasts.sends.list({
+    type Later = {
+      id?: string;
+      postId?: string;
+      status: string;
+      summary: Summary;
+      results: State[];
+    };
+    type Old = {
+      partIndex: number;
+      partnerId: string;
+      serverKey: string | null;
+      messageId: string;
+      deletedAt: string | null;
+    };
+    // with the edits and replies: how each ended per server, and the older copies a resend left
+    const all = (await client.broadcasts.sends.list({
       postId: cmd.post as string,
       limit: 500,
-    })) as unknown as Row[];
+      include: "edits",
+    } as never)) as unknown as {
+      sends: Row[];
+      edits: Later[];
+      replies: Later[];
+      superseded: Old[];
+    };
+    const rows = all.sends;
+    const later = (word: string, list: Later[]) =>
+      list.flatMap((x) => [
+        `${word} ${shortId(x.id ?? x.postId)}\t${x.status}\t${summaryLine(x.summary)}`,
+        ...stateLines(x.results),
+      ]);
     return {
-      data: rows,
-      lines: rows.map((r) =>
-        [
-          r.partnerName ?? "",
-          `part ${r.partIndex + 1}`,
-          r.status,
-          `pinged ${r.pinged?.join(",") || "nobody"}`,
-          r.pingedActual
-            ? `Discord pinged ${[...r.pingedActual.roles, ...(r.pingedActual.everyone ? ["everyone/here"] : [])].join(",") || "nobody"}`
-            : "",
-          r.pingMismatch?.length ? `MISMATCH ${r.pingMismatch.join(",")}` : "",
-        ].join("\t"),
-      ),
+      data: all,
+      lines: [
+        ...later("edit", all.edits),
+        ...later("reply", all.replies),
+        ...all.superseded.map((x) =>
+          [
+            x.deletedAt ? "superseded (deleted)" : "superseded",
+            `part ${x.partIndex + 1}`,
+            x.serverKey ?? shortId(x.partnerId),
+            `message ${x.messageId}`,
+          ].join("\t"),
+        ),
+        ...rows.map((r) =>
+          [
+            r.partnerName ?? "",
+            r.serverKey ?? "",
+            `part ${r.partIndex + 1}`,
+            r.status,
+            `pinged ${r.pinged?.join(",") || "nobody"}`,
+            r.pingedActual
+              ? `Discord pinged ${[...r.pingedActual.roles, ...(r.pingedActual.everyone ? ["everyone/here"] : [])].join(",") || "nobody"}`
+              : "",
+            r.pingMismatch?.length ? `MISMATCH ${r.pingMismatch.join(",")}` : "",
+          ].join("\t"),
+        ),
+      ],
     };
   }
 
@@ -263,7 +311,9 @@ export async function broadcast(cmd: Broadcast, apiUrl: string, follow: Follow):
   }
 
   if (cmd.verb === "plan") {
-    const planned = await planBroadcast(client, io, file, run);
+    const planned = cmd.only.length
+      ? await planBroadcastOnly(client, io, file, { ...run, only: cmd.only })
+      : await planBroadcast(client, io, file, run);
     const p = cmd.strict ? strictRoles(planned) : planned;
     return {
       data: p.json,
@@ -276,6 +326,7 @@ export async function broadcast(cmd: Broadcast, apiUrl: string, follow: Follow):
     const s = await sendBroadcast(client, io, file, {
       ...run,
       again: cmd.again,
+      only: cmd.only,
       confirm,
       follow,
       progress: (message) => {
@@ -342,21 +393,30 @@ export async function broadcast(cmd: Broadcast, apiUrl: string, follow: Follow):
     };
   }
   // diff | apply
-  if (cmd.verb === "diff") {
-    const d = await diffSent(client, io, file, postId, { vars: cmd.vars });
+  const shown = (d: Parameters<typeof diffLines>[0]) => {
     const lines = diffLines(d);
     return {
-      data: { changes: d.changes, values: d.values },
+      data: { changes: d.changes, values: d.values, later: d.later, replaces: d.replaces },
       lines: lines.length ? lines : ["No changes"],
     };
-  }
-  const a = await applyBroadcast(client, io, file, postId, { vars: cmd.vars, confirm });
-  if (!a.applied) {
-    const lines = diffLines(a);
-    return {
-      data: { changes: a.changes, values: a.values },
-      lines: lines.length ? lines : ["No changes"],
-    };
-  }
-  return { data: a.results, ...edited(a) };
+  };
+  if (cmd.verb === "diff")
+    return shown(await diffSent(client, io, file, postId, { vars: cmd.vars }));
+  const a = await applyBroadcast(client, io, file, postId, {
+    vars: cmd.vars,
+    confirm,
+    dryRun: cmd.dryRun,
+    allowReplace: cmd.allowReplace,
+    // the plan is printed before anything is asked or changed, also with --yes
+    show: (lines) => {
+      if (!cmd.json && !cmd.dryRun) console.error(lines.join("\n"));
+    },
+  });
+  if (!a.applied) return shown(a);
+  const done = edited(a);
+  return {
+    data: { results: a.results, later: a.done },
+    lines: [...done.lines, ...a.done.map((x) => `${x.kind} ${x.name ?? x.id}\t${x.action}: done`)],
+    code: done.code,
+  };
 }

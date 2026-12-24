@@ -1,6 +1,7 @@
 // indrava campaign: thin; the work is in the API (campaigns.*), reached through the SDK client.
 
 import { writeFileSync } from "node:fs";
+import { pingCheckLine } from "@indrava/sdk";
 import { UsageError } from "#/args-error.ts";
 import { planLines } from "#/broadcast.ts";
 import { calendar } from "#/calendar.ts";
@@ -9,6 +10,7 @@ import { create, fileOf, isExport, minutes, serverKeys } from "#/campaign-create
 import { diffLines, edit, versionLine } from "#/campaign-edit.ts";
 import { interactive } from "#/campaign-interactive.ts";
 import { loadPresets, presetOf, writePresets } from "#/campaign-presets.ts";
+import { sendWave, waveLines } from "#/campaign-wave.ts";
 import { complete, completion } from "#/complete.ts";
 import { notify } from "#/notify.ts";
 import { servers } from "#/servers.ts";
@@ -39,6 +41,9 @@ export type Status = {
   servers?: Row[];
   holds?: Row[];
   confirmations?: Row[];
+  pingMismatches?: { serverKey: string; name?: string; expected: string[]; actual: string[] }[];
+  excluded?: { serverKey: string; name?: string; reason?: string }[];
+  stopped?: { name?: string; serverKey?: string; reason?: string }[];
 };
 
 const pingOf = (p: unknown): string => {
@@ -53,6 +58,8 @@ const pingOf = (p: unknown): string => {
   // a test send with pings off pinged nobody: say who the live one pings
   return did || (w?.length ? `would ping ${w.map(pingOf).join(",")}` : "");
 };
+
+const server = (key?: string, name?: string) => [key, name].filter(Boolean).join(" ");
 
 /** `campaign status` on one screen. */
 export function renderStatus(s: Status, tz = s.timezone ?? "UTC"): string[] {
@@ -83,6 +90,22 @@ export function renderStatus(s: Status, tz = s.timezone ?? "UTC"): string[] {
     );
   for (const c of s.confirmations ?? [])
     out.push(`CONFIRM ${c.action ?? ""}: due ${show(c.dueAt, tz)}`);
+  for (const x of s.excluded ?? [])
+    out.push(`EXCLUDED ${server(x.serverKey, x.name)} (${x.reason ?? "excluded_by_campaign"})`);
+  for (const m of s.pingMismatches ?? [])
+    out.push(
+      `PING MISMATCH ${server(m.serverKey, m.name)}: expected ${m.expected.join(",") || "nobody"} got ${m.actual.join(",") || "nobody"}`,
+    );
+  const stopped = s.stopped ?? [];
+  if (stopped.length)
+    out.push(
+      `${stopped.length} server${stopped.length === 1 ? "" : "s"} stopped updating: ${stopped
+        .map(
+          (x) =>
+            `${x.name ?? x.serverKey} (${x.reason === "webhook_invalid" ? "webhook deleted" : x.reason})`,
+        )
+        .join(", ")}`,
+    );
   return out;
 }
 
@@ -98,6 +121,16 @@ type DryRun = {
   lateWaves?: { server: string; at?: string; confirmAt?: string | null }[];
   test?: boolean;
   preview?: unknown;
+  exclude?: { server: string; name?: string }[];
+  only?: { server: string; name?: string }[];
+  identity?: {
+    group: string;
+    username?: string | null;
+    avatarUrl?: string | null;
+    test?: boolean;
+  }[];
+  warnings?: { code: string; message: string }[];
+  pingCheck?: Parameters<typeof pingCheckLine>[0];
 };
 
 type Wave = NonNullable<DryRun["lateWaves"]>[number];
@@ -137,6 +170,16 @@ export function dryRunLines(
       (h) =>
         `HOLD ${names[h.server ?? ""] ?? h.server} until ${at(h.until)}${h.reason ? ` (${h.reason})` : ""}, then ${h.onRelease ?? "send"}`,
     ),
+    // not part of the campaign at all: no hold, nothing to release
+    ...(m.exclude ?? []).map((x) => `EXCLUDE ${server(x.server, x.name)}`),
+    ...(m.only ?? []).map((x) => `ONLY ${server(x.server, x.name)}`),
+    ...(m.identity ?? []).map(
+      (g) =>
+        `POSTS AS ${g.username || "each webhook's own name"} avatar ${g.avatarUrl || "each webhook's own"} (${g.group}${g.test ? ", test" : ""})`,
+    ),
+    // the file's plan has its own PINGS line
+    ...(planned.length ? [] : pingCheckLine(m.pingCheck)),
+    ...(m.warnings ?? []).map((x) => `WARNING ${x.message}`),
     m.confirmAt ? `CONFIRM start asked at ${at(m.confirmAt)}` : "CONFIRM start: not asked",
     ...waves(m.lateWaves ?? []).map((w) =>
       w.confirmAt
@@ -144,6 +187,24 @@ export function dryRunLines(
         : `LATE WAVE (${w.servers}) at ${at(w.at)}`,
     ),
     ...(m.preview ? [JSON.stringify(m.preview, null, 2)] : []),
+  ];
+}
+
+type SentTo = { serverKey: string; name?: string; partners: { name: string }[] }[];
+/** One line per server a release or unhold messages, then the ones it refused. */
+export function sentToLines(
+  r: { dryRun?: boolean; sentTo?: SentTo; refused?: { server?: string; why: string }[] },
+  did = "SENT TO",
+): string[] {
+  const head = r.dryRun ? "WOULD SEND" : did;
+  return [
+    ...(r.dryRun ? ["DRY RUN: nothing changed"] : []),
+    ...(r.sentTo ?? []).map(
+      (s) =>
+        `${head} ${[s.serverKey, s.name].filter(Boolean).join(" ")}: ${s.partners.map((p) => p.name).join(", ") || "nobody"}`,
+    ),
+    ...(r.sentTo?.length ? [] : [`${head} nobody`]),
+    ...(r.refused ?? []).flatMap((x) => (x.server ? [`REFUSED ${x.server}: ${x.why}`] : [])),
   ];
 }
 
@@ -184,6 +245,11 @@ export async function campaign(c: CampaignCmd, apiUrl: string): Promise<Result> 
   const dryRun = c.dryRun || undefined;
   const w = dryRun && { dryRun };
   const keys = () => serverKeys(api, rest);
+  // --again takes server keys as they are: a name or a tag never picks who gets a second copy
+  const again = list(o.again);
+  const asked = { dryRun: c.dryRun, yes: c.yes, again };
+  if (["release", "add"].includes(c.verb) && !rest.length && !again?.length)
+    throw new UsageError(`campaign ${c.verb} takes servers, or --again with server keys`);
   const k = api.campaign;
   switch (c.verb) {
     case "create": {
@@ -240,8 +306,18 @@ export async function campaign(c: CampaignCmd, apiUrl: string): Promise<Result> 
       return { data: r, lines: diffLines(r) };
     }
     case "unhold": {
-      const r = await k.unhold(id, await keys(), { ...w });
-      return { data: r, lines: diffLines(r) };
+      const names = await keys();
+      const { r, before } = await sendWave((d) => k.unhold(id, names, d), {
+        ...asked,
+        again: undefined,
+      });
+      if (before.length) return { data: r, lines: [...diffLines(r), ...before] };
+      const sends = r.willSend
+        ? waveLines(r, "released")
+        : r.sentTo
+          ? sentToLines(r, "RELEASED")
+          : [];
+      return { data: r, lines: [...diffLines(r), ...sends] };
     }
     case "promote":
       return json(await k.promote(id, { ...w, name: o.name, tz, at: when(o.at, tz) as string }));
@@ -276,10 +352,27 @@ export async function campaign(c: CampaignCmd, apiUrl: string): Promise<Result> 
           onRelease: o["on-release"] as never,
         }),
       );
-    case "release":
-      return json(await k.release(id, await keys(), { ...w, now: o.now || undefined }));
-    case "add":
-      return json(await k.add(id, await keys(), { ...w }));
+    case "release": {
+      const names = await keys();
+      const { r, before } = await sendWave(
+        (d) => k.release(id, names, { ...d, now: o.now || undefined, again }),
+        asked,
+      );
+      if (before.length) return { data: r, lines: before };
+      // without --now the servers go at the campaign's own time
+      if (r.willSend) return { data: r, lines: waveLines(r, o.now ? "sent to" : "released") };
+      // an API before `willSend`
+      return { data: r, lines: sentToLines(r, o.now ? "SENT TO" : "RELEASED") };
+    }
+    case "add": {
+      const names = await keys();
+      const { r, before } = await sendWave(
+        (d) => k.add(id, names, { ...d, now: o.now || undefined, again, at: when(o.at, tz) }),
+        asked,
+      );
+      if (before.length) return { data: r, lines: before };
+      return r.willSend ? { data: r, lines: waveLines(r) } : json(r);
+    }
     case "remove":
       return json(await k.remove(id, await keys(), { ...w }));
     case "confirm":

@@ -1,6 +1,7 @@
 import { expect, test } from "vitest";
-import { helpFor, parse, saveBody, UsageError } from "#/args.ts";
+import { parse, saveBody, UsageError } from "#/args.ts";
 import type { CampaignCmd } from "#/campaign-args.ts";
+import { helpFor } from "#/help.ts";
 
 const p = (line: string) => parse(line.split(" ").filter(Boolean));
 const pc = (line: string) => p(line) as CampaignCmd;

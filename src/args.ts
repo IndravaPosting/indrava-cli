@@ -17,48 +17,19 @@ import {
   WAITS,
 } from "#/args-tables.ts";
 import type { Command, Common, Wait } from "#/args-types.ts";
-import { broadcastArgs, unsendArgs } from "#/broadcast-args.ts";
+import { broadcastArgs, resendArgs, unsendArgs } from "#/broadcast-args.ts";
+import { editsArgs } from "#/broadcast-edits-args.ts";
+import { isStages, stagesArgs } from "#/broadcast-stages-args.ts";
 import { campaignArgs, isCampaign } from "#/campaign-args.ts";
+import { channelSetsArgs, isChannelSets } from "#/channel-sets-args.ts";
 import { codesArgs, isCodesTool } from "#/codes-args.ts";
 import { codesProgramsArgs, isCodesPrograms } from "#/codes-programs-args.ts";
 import { OPERATIONS, type OperationId } from "#/operations.ts";
 import { isPartnerRoles, partnerRolesArgs } from "#/partner-roles-args.ts";
-import { USAGE } from "#/usage.ts";
+import { captionArgs } from "#/posts-caption-args.ts";
+import { isPostsChannels, postsChannelsArgs } from "#/posts-channels-args.ts";
 
 export { UsageError };
-
-/**
- * Help for one command: its lines of the usage (with their continuation lines), the API
- * operations it names, then the shared options. Undefined when nothing matches.
- */
-export function helpFor(topic: string): string | undefined {
-  const [head = "", options = ""] = USAGE.split("\n\n  --text, --channel");
-  const lines = head.split("\n");
-  const own: string[] = [];
-  lines.forEach((line, i) => {
-    if (!line.startsWith(`  ${topic}`)) return;
-    own.push(line);
-    for (let j = i + 1; lines[j]?.startsWith("                             "); j++)
-      own.push(lines[j] as string);
-  });
-  // an alias (`analytics post`) shows the operation it stands for
-  const ops = COMMANDS.filter(
-    (c) => c.command === topic || c.command.startsWith(`${topic} `) || c.id === ALIASES[topic],
-  ).map((c) => {
-    const op = OPERATIONS[c.id];
-    const query = op.query.length ? `  [${op.query.map((q) => `--${kebab(q)}`).join(" ")}]` : "";
-    return `  ${c.command}  ${op.method} ${op.path}${query}\n      ${c.summary}`;
-  });
-  if (!own.length && !ops.length) return undefined;
-  return [
-    `indrava ${topic}`,
-    "",
-    ...own,
-    ...(ops.length ? ["", "API operations:", ...ops] : []),
-    "",
-    `  --text, --channel${options}`,
-  ].join("\n");
-}
 
 /** A flag's value as JSON when it reads as JSON (`3`, `true`, `["a"]`), else as the text it is. */
 function value(text: string): unknown {
@@ -175,6 +146,11 @@ function generic(argv: string[]): Command | undefined {
       input.status = "all";
       continue;
     }
+    // keys create --test-only: the workspace's test group (main.ts resolves it, keys.ts)
+    if (id === "developers.keys.create" && name === "test-only") {
+      input.testOnly = true;
+      continue;
+    }
     if (name === "dry-run") {
       if (SERVER_DRY_RUN.has(id)) input.dryRun = true;
       else common.dryRun = true;
@@ -212,6 +188,8 @@ function generic(argv: string[]): Command | undefined {
     else if (id === "members.inviteLinks.create" && name === "approval-expires")
       input.joinRequestTtlDays = Math.ceil(seconds(next) / 86_400);
     else if (name === "client") clientName = next;
+    else if (name === "group" && id === "developers.keys.create")
+      input.groupIds = [...((input.groupIds as string[]) ?? []), ...next.split(",")];
     else if (name === "channel" && id === "slots.setMany")
       input.channels = [...((input.channels as string[]) ?? []), ...next.split(",")];
     else if (name === "set" && id === "channels.rename") {
@@ -322,12 +300,18 @@ export function parse(argv: string[]): Command {
     return { name: "help", topic: words.join(" ") || undefined, json: argv.includes("--json") };
   }
   if (argv[0] === "connect") return connect(argv.slice(1));
+  if (isChannelSets(argv)) return channelSetsArgs(argv, parse);
+  if (argv[0] === "broadcast" && argv[1] === "edits") return editsArgs(argv.slice(2));
+  if (isStages(argv)) return stagesArgs(argv.slice(1));
   if (argv[0] === "broadcast") return broadcastArgs(argv.slice(1));
   if (isCodesPrograms(argv)) return codesProgramsArgs(argv);
   if (isCampaign(argv)) return campaignArgs(argv);
   if (isPartnerRoles(argv)) return partnerRolesArgs(argv);
   if (isCodesTool(argv)) return codesArgs(argv);
+  if (argv[0] === "posts" && argv[1] === "caption") return captionArgs(argv.slice(2));
   if (argv[0] === "posts" && argv[1] === "unsend") return unsendArgs(argv.slice(2));
+  if (argv[0] === "posts" && argv[1] === "resend") return resendArgs(argv.slice(2));
+  if (isPostsChannels(argv)) return postsChannelsArgs(argv.slice(1));
   if (argv[0] === "channels" && argv[1] === "connect") return connect(argv.slice(2), true);
   if (argv[0] === "--version" || argv[0] === "-v")
     return { name: "version", json: argv.includes("--json") };
@@ -436,6 +420,7 @@ export function parse(argv: string[]): Command {
       ...(values.format && { format: values.format }),
       ...(values.timezone && { timezone: values.timezone }),
       ...(values["batch-key"] && { batchKey: values["batch-key"] }),
+      ...(values["allow-duplicate"] && { allowDuplicate: true }),
       ...cadenceFlags(values),
     };
   }
@@ -616,6 +601,7 @@ const read = (args: string[]) =>
       date: { type: "string" },
       "dry-run": { type: "boolean", default: false },
       "batch-key": { type: "string" },
+      "allow-duplicate": { type: "boolean" },
       every: { type: "string" },
       start: { type: "string" },
       data: { type: "string" },

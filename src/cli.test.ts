@@ -59,6 +59,8 @@ const server = createServer(async (req: IncomingMessage, res) => {
     ]);
   else if (req.url === "/api/v1/channels/oauth/start")
     send(200, { url: "https://x.example/auth", connectionId: "cn1" });
+  else if (req.url === "/api/v1/channels/templates")
+    send(200, [{ channelId: "c1", source: "default" }]);
   else if (req.url?.startsWith("/api/v1/channels"))
     send(200, [{ id: "c1", name: "Main", provider: "x", handle: "main", status: "active" }]);
   else if (req.url === "/api/v1/sets") send(200, []);
@@ -93,8 +95,14 @@ const cli = (args: string[], base = url): Promise<Out> =>
 
 test("channels list sends the bearer to the API and prints the rows", async () => {
   const out = await cli(["channels", "list", "--json"]);
-  expect(JSON.parse(out.stdout)[0]).toMatchObject({ id: "c1", name: "Main" });
-  expect(seen.at(-1)).toMatchObject({
+  // with each channel's sets and whether its template is its own
+  expect(JSON.parse(out.stdout)[0]).toMatchObject({
+    id: "c1",
+    name: "Main",
+    sets: [],
+    template: "default",
+  });
+  expect(seen.findLast((s) => s.url === "/api/v1/channels")).toMatchObject({
     method: "GET",
     url: "/api/v1/channels",
     auth: "Bearer k_test",
@@ -121,8 +129,8 @@ test("an API refusal exits 1, a missing argument exits 2", async () => {
 test("channels list: a header row; --fields picks the columns", async () => {
   const out = await cli(["channels", "list"]);
   expect(out.stdout.split("\n").slice(0, 2)).toEqual([
-    "id\tprovider\thandle\tname\tstatus\tclient",
-    "c1\tx\tmain\tMain\tactive\t-",
+    "id\tprovider\thandle\tname\tstatus\tclient\tsets\ttemplate",
+    "c1\tx\tmain\tMain\tactive\t-\t-\tdefault",
   ]);
   const picked = await cli(["channels", "list", "--fields", "id,name", "--json"]);
   expect(JSON.parse(picked.stdout)).toEqual([{ id: "c1", name: "Main" }]);
@@ -131,7 +139,8 @@ test("channels list: a header row; --fields picks the columns", async () => {
 test("an old-style base URL ending in /api/v1 still reaches the API", async () => {
   const out = await cli(["channels", "list", "--json"], `${url}/api/v1`);
   expect(out.code ?? 0).toBe(0);
-  expect(seen.at(-1)?.url).toBe("/api/v1/channels");
+  // the list also asks for sets and templates, after the channels
+  expect(seen.map((r) => r.url)).toContain("/api/v1/channels");
 });
 
 test("a 404 names the URL; validation issues print as path: message; footer has the version", async () => {

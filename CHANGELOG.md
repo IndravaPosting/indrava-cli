@@ -2,6 +2,12 @@
 
 Dates are UTC, the day the version reached npm.
 
+## 0.12.1 (2026-12-24)
+
+- `posts add-channel|remove-channel|backfill|retry-left-out|caption`, `channel-sets add|remove|delete|template|announce`, `clients announce`, `broadcast edits list|get|update`, `broadcast diff|apply`, `broadcast timeline|stage|stages reopen`, `campaign add --now|--again|--at`, `keys create --test-only|--group`.
+- Short ids (8 or more characters) wherever an id is taken; tables print them. `--help` per command shows its own fields and one example. `posts import --dry-run` ends with what the batch costs.
+- `channel-sets remove <set>` with no channel asks before deleting the set.
+
 ## 0.10.12 (2026-12-21)
 
 - `campaign status`: the code with its state (`fallback` when the mint failed), and `would ping …` for a test send with pings off.

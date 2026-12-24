@@ -77,12 +77,14 @@ export const PRESETS: Record<string, Record<string, unknown>> = {
 /** Operations whose own `dryRun` previews on the server: --dry-run asks them instead. */
 export const SERVER_DRY_RUN = new Set<OperationId>([
   "clients.assign",
+  "channelSets.save",
   "bulk.import",
   "postAnnouncements.test",
   "posts.patch",
   "posts.patchMany",
   "members.invite",
   "members.inviteLinks.create",
+  "broadcasts.posts.retryFailed",
 ]);
 /** Short flag names for input fields. */
 export const RENAMED: Record<string, string> = {

@@ -1,5 +1,6 @@
 // indrava calendar: what sends in the next days, holds and conflicts; --ics for a calendar app.
 import { type Api, type CampaignCmd, show, when, zoneOf } from "#/campaign-args.ts";
+import { shortId } from "#/request-helpers.ts";
 
 type Answer = {
   from: string;
@@ -34,7 +35,7 @@ export async function calendar(c: CampaignCmd, api: Api) {
         const p = bad.get(`${s.runId}/${s.serverKey}`);
         return [
           show(s.sendAt, tz),
-          name.get(s.runId) ?? s.runId,
+          name.get(s.runId) ?? shortId(s.runId),
           s.serverKey,
           p ? `CONFLICT ${p}` : "",
         ]

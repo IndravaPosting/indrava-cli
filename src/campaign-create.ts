@@ -2,10 +2,12 @@
 import { readFileSync } from "node:fs";
 import { basename } from "node:path";
 import {
+  type BroadcastCheck,
   type BroadcastPlan,
   type CampaignBlock,
   campaignConfig,
   checkBroadcast,
+  type PreparedBroadcast,
   planOf,
   prepareBroadcast,
   sendBody,
@@ -56,10 +58,13 @@ export const serverKeys = (api: Api, words: string[]) =>
 export const isExport = (f: Record<string, unknown>) =>
   !!f.config && typeof f.at === "string" && typeof f.file === "object";
 
-/** --hold, --confirm and --spread as the API's holds, confirm and spread. */
+/** --hold, --exclude, --only, --confirm and --spread as the API's holds, exclude, only, confirm and spread. */
 export async function flagSettings(o: CampaignCmd["o"], api: Api, tz: string) {
   const out: Record<string, unknown> = {};
   const names: Record<string, string> = {};
+  // not part of the campaign at all (no hold to release); --only none: the whole group again
+  if (o.exclude) out.exclude = await serverKeys(api, list(o.exclude) ?? []);
+  if (o.only) out.only = o.only === "none" ? [] : await serverKeys(api, list(o.only) ?? []);
   if (o.hold) {
     const until = when(o.until, tz);
     // a word that is one server keeps the name typed, for the dry run's HOLD lines
@@ -166,6 +171,18 @@ export async function createBody(c: CampaignCmd, api: Api, apiUrl: string) {
   return { body, notify, plan, names };
 }
 
+/** The prepared file as the campaign sends it: without the partners the campaign leaves out. */
+function withoutPartners(p: PreparedBroadcast, ids: string[]): PreparedBroadcast {
+  const had = (p.m.settings as { exclude?: unknown[] }).exclude ?? [];
+  const rules = ids.map((partner) => ({ partner, from: "post", source: "run" }));
+  return { ...p, m: { ...p.m, settings: { ...p.m.settings, exclude: [...had, ...rules] } } };
+}
+/** Without the plan's own WARN per left-out partner: the dry run says EXCLUDE / ONLY per server. */
+const quiet = (c: BroadcastCheck, out: string[]): BroadcastCheck =>
+  out.length
+    ? { ...c, problems: c.problems.filter((x) => !/^EXCLUDE .* \(run: /.test(x.message)) }
+    : c;
+
 /** Creates (or, with `dryRun`, plans) the campaign, then subscribes the notify words to it. */
 export async function create(c: CampaignCmd, api: Api, apiUrl: string) {
   const { body, notify, plan, names } = await createBody(c, api, apiUrl);
@@ -174,6 +191,7 @@ export async function create(c: CampaignCmd, api: Api, apiUrl: string) {
     id?: string;
     name?: string;
     lateWaves?: { server: string; at?: string }[];
+    excluded?: { partners?: { id: string }[] }[];
   };
   // a server sent in a late wave (held, standing hold or the file's) gets its code as of its
   // release: the server's answer says when, so the plan's codes are asked again for those times
@@ -181,11 +199,15 @@ export async function create(c: CampaignCmd, api: Api, apiUrl: string) {
   const sendAtOf = Object.fromEntries(
     (made.lateWaves ?? []).filter((w) => w.at).map((w) => [w.server, new Date(w.at as string)]),
   );
+  // the servers `--exclude` or `--only` leaves out are not in the plan either: its counts,
+  // pings and codes are the campaign's (the server answers who they are)
+  const out = (made.excluded ?? []).flatMap((s) => s.partners ?? []).map((p) => p.id);
+  const prepared = plan && out.length ? withoutPartners(plan.prepared, out) : plan?.prepared;
   const replanned =
-    plan && Object.keys(sendAtOf).length
+    plan && prepared && (Object.keys(sendAtOf).length || out.length)
       ? planOf(
-          plan.prepared,
-          await checkBroadcast(api, plan.prepared, { sendAt: new Date(body.at), sendAtOf }),
+          prepared,
+          quiet(await checkBroadcast(api, prepared, { sendAt: new Date(body.at), sendAtOf }), out),
         )
       : plan;
   if (!dryRun && made.id)

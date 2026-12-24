@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test } from "vitest";
 import { UsageError } from "#/args-error.ts";
-import { dryRunLines, renderStatus } from "#/campaign.ts";
+import { dryRunLines, renderStatus, sentToLines } from "#/campaign.ts";
 import { destination } from "#/campaign-args.ts";
 import { minutes } from "#/campaign-create.ts";
 import { applyPreset, presetOf, resolveServers } from "#/campaign-presets.ts";
@@ -150,4 +150,22 @@ test("a test campaign says so in its dry run and its status", () => {
     )[1],
   ).toMatch(/^TEST campaign/);
   expect(renderStatus({ name: "t", state: "scheduled", test: true })[0]).toMatch(/^TEST t/);
+});
+
+test("release prints one line per server it messages, and the refused ones", () => {
+  const sentTo = [
+    { serverKey: "0nh87m4r1z", name: "Wolves", partners: [{ name: "Wolves" }, { name: "Den" }] },
+  ];
+  const refused = [{ server: "acme", why: "not_held" }];
+  expect(sentToLines({ dryRun: true, sentTo, refused })).toEqual([
+    "DRY RUN: nothing changed",
+    "WOULD SEND 0nh87m4r1z Wolves: Wolves, Den",
+    "REFUSED acme: not_held",
+  ]);
+  expect(sentToLines({ sentTo, refused: [] })).toEqual(["SENT TO 0nh87m4r1z Wolves: Wolves, Den"]);
+  expect(sentToLines({ sentTo, refused: [] }, "RELEASED")[0]).toMatch(/^RELEASED 0nh87m4r1z /);
+  expect(sentToLines({ sentTo: [], refused })).toEqual([
+    "SENT TO nobody",
+    "REFUSED acme: not_held",
+  ]);
 });

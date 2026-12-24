@@ -13,12 +13,49 @@ export const USAGE = `indrava <command> [options]
                              open it, unless --no-open); typed-field platforms list their
                              fields, then take --field key=value ...; --invite makes a link
                              for someone else instead [--client name] [--expires 7d]
+                             [--add-to-set <set>] the connected channel joins that set
+                             [--template-from <channel-id>] and starts with that channel's template
   channels list|show <id>|rename <id> --name x
                              list: a header row, then id provider handle name status clientId
+                             sets (the sets it is in) template (own, or the platform's default)
                              [--fields a,b,c] any of the channel's fields (also with --json)
   channels defaults <id> --set key=value ...   post settings new posts start with
+  channel-sets add <set> <channel-id> ...   add channels to a set (id, or its name when only
+                             one set has it) [--template-from <channel-id>] a channel without
+                             a template of its own gets a copy of that channel's
+                             [--apply-to-scheduled] also add them to the scheduled posts made
+                             from the set [--dry-run] what would happen, nothing changed
+  channel-sets remove <set> <channel-id> ... [--apply-to-scheduled] [--dry-run]
+                             takes channels out of a set; the set stays
+  channel-sets delete <set> [--dry-run]   delete the whole set (its channels stay connected).
+                             "channel-sets remove <set>" with no channel also deletes it, but
+                             only after a y/N question naming the set, or with --yes; without
+                             a terminal and without --yes it exits 2 and deletes nothing
+  channel-sets save --name x --channel-ids a,b [--id <id>] [--template-from <channel-id>]
+                             [--apply-to-scheduled] [--dry-run]   replaces the set's channels;
+                             says how many scheduled posts were made from the set
+  channel-sets template <set>   the set's default template: what a channel added to the set
+                             starts with when it has none of its own (its platform's version,
+                             else the default, else a copy of the set's template channel's)
+                             [--from <channel-id>] store a copy of that channel's template
+                             [--file tpl.json|yaml] store one from a file (text, title,
+                             firstComment, settings) [--clear] remove it
+                             [--provider mastodon] that platform's version, not the default
+                             [--dry-run] checked by the server, nothing stored
+  channel-sets announce <set> <destination-id> ...|none [--dry-run]   where a post made from
+                             the set by an API key without announce is announced (none: nowhere)
+  clients announce <client> <destination-id> ...|none [--dry-run]   the same for a client's
+                             posts (a set's own default comes first)
+  channel-templates get <channel-id>   the channel's template, or both built-in texts and the rule
+  set-templates list         starter content the web composer loads for a set (API posts use
+                             channel templates)
+  announcements update <id> --api-default true   also announce posts made by an API key
   channels options <id> <field> [--<other-field> value]   choices of a live field
   clients list|create --name x|assign --client <name> --channels a,b [--dry-run]
+  keys create --name x --scopes a --scopes b [--group <group-id> ...] [--test-only] [--dry-run]
+                             --group locks the key to those broadcast groups: it can send there
+                             and nowhere else. --test-only picks the workspace's test group
+                             (several: name one with --group). keys list|revoke <id>
   posts status <id>|approve <id>
   broadcasts groups|partners list    broadcasts check --group <id>
   broadcasts send-test --group <id> -f message.json
@@ -28,14 +65,29 @@ export const USAGE = `indrava <command> [options]
                              (no --partner: the group's only partner; plan lists the keys):
                              --out p.html (or p.png, needs Chrome) [--mobile]
   broadcast send -f x.yaml   send every part, wait for all, schedule the timed edits and replies.
+                             [--only <partner|server> ...] those partners alone (plan --only shows them);
                              [--test] only the test group; [--open] print each message link, open the first; [--again] a new post for the same file,
                              also when the same content went out within 24 hours (allowDuplicate);
                              a file with "codes" mints each server's discount code first, --again
                              mints a new set (plan shows each server's code, window and problems)
   broadcast diff|apply -f x.yaml <post-id>   what the file changes in a sent post; apply edits it
+                             (parts, and its scheduled edits and replies by name: create, move, rewrite, cancel); apply prints
+                             the plan first and edits each message in place. A change Discord cannot make in place (a card
+                             back to a plain message, a message with files into a card) is listed as REPLACES and refused
+                             before anything changes, unless [--allow-replace]: then that message is deleted and sent
+                             again in every server. [--dry-run] the plan only
   broadcast edit|reply -f x.yaml <post-id> [--id n]   run one of the file's edits or replies now
                              all: [--var name=value] over the file's vars, [--yes]
-  broadcast sends <post-id>   what each partner got: who the send meant to ping, who Discord pinged, and any mismatch
+  broadcast sends <post-id>   what each partner got: who the send meant to ping, who Discord pinged, and any mismatch;
+                             first each edit and reply with how it ended ("32 done, 3 skipped (1 dead webhook,
+                             1 message gone, 1 superseded)") and its servers that are not done, then superseded copies
+  broadcast edits list <post-id> [--all]   the post's scheduled edits still to run; --all: every one, with how it ended
+  broadcast edits get <edit-id>   one scheduled edit with each server's state
+  broadcast edits update <edit-id> [--at <time>] [-f change.json | --patch '<json>'] [--dry-run]
+                             move or rewrite a scheduled edit that has not run (the JSON is the body of a new one)
+  broadcast timeline <post-id> [-f timeline.yaml | --ends <time> [--tz <zone>]] [--dry-run]   a post's end and stages (ended, winners); alone: show it. --ends is read in this computer's zone unless it has an offset or --tz
+  broadcast stage <post-id> <name> [-f winners.json] [--no-winner <text>] [--wait [seconds] | --no-wait] [--dry-run]   run a stage once, with each server's reply data; waits for every server's final state on a terminal (--wait elsewhere, 60s unless said), exit code 1 when it failed
+  broadcast stages reopen <post-id> --ends <time> [--tz <zone>] [--dry-run]   put the buttons back and schedule the stages again
   broadcast export <post-id>   a sent post as such a file
   broadcast themes -f x.yaml   the file's themes (seasonal variants), the parts each patches and the days the calendar gives each
                              plan|preview|send also take [--at 2026-12-20] [--theme name|auto|none]: the day a theme is picked for
@@ -47,13 +99,20 @@ export const USAGE = `indrava <command> [options]
                              one code a pattern gives, its variables and a length verdict
   partners roles <partner>|set <partner> <name> <id> [--default] [--label t]|remove <partner> <name>|import -f roles.csv|check [--partner <key>] [--probe]|from-variable <var> --name <n> [--remove-variable]
                              a partner's named roles: a post's ping: [name] pings only those
-  campaign create -f <file> [--name n] [--at "tomorrow 6pm"] [--tz zone] [--ends d|none] [--test] [--dry-run] [--hold a,b --until d [--on-release send|skip|ask] [--reason t]] [--confirm start,late-waves --lead 1h --timeout 30m --on-timeout hold|send|cancel] [--notify discord:x|email:x|webhook:x] [--spread 10m] [-i]
+  campaign create -f <file> [--name n] [--at "tomorrow 6pm"] [--tz zone] [--ends d|none] [--test] [--dry-run] [--exclude a,b | --only a,b] [--hold a,b --until d [--on-release send|skip|ask] [--reason t]] [--confirm start,late-waves --lead 1h --timeout 30m --on-timeout hold|send|cancel] [--notify discord:x|email:x|webhook:x] [--spread 10m] [-i]
   campaign list|status|timeline|logs|diff <c> [--at <date>]   a campaign: one screen of state, next action, per-server table, holds
-  campaign edit <c> [--at d] [--only-start] [--tz z] [--ends d|none] [--name n] [--theme t] [--spread 10m|none] [--confirm start,late-waves|none --lead --timeout --on-timeout --by] [--hold a,b --until d --on-release r --reason t] [--unhold a,b] [--notify x] [-f file] [--version n] [--force] [--dry-run]
+  campaign edit <c> [--at d] [--only-start] [--tz z] [--ends d|none] [--name n] [--theme t] [--spread 10m|none] [--confirm start,late-waves|none --lead --timeout --on-timeout --by] [--hold a,b --until d --on-release r --reason t] [--unhold a,b] [--exclude a,b] [--include a,b] [--only a,b|none] [--notify x] [-f file] [--version n] [--force] [--dry-run]
   campaign diff <c> -f campaign.json|versions <c>|restore <c> <version> [--dry-run]   review an export, list and restore versions
-  campaign unhold <c> <server...>|export <c> [-o campaign.json]|promote <c> --at d [--name n] [--tz z]   create -f takes an exported campaign.json
+  campaign unhold <c> <server...> [--dry-run]|export <c> [-o campaign.json]|promote <c> --at d [--name n] [--tz z]   create -f takes an exported campaign.json
   campaign move <c> --at d [--only-start]|pause|resume|cancel [--delete-messages] <c>|update <c> -f file [--force]|undo-edit <c> <edit>
-  campaign hold <c> <server...> [--until d] [--reason t] [--on-release r]|release <c> <server...> [--now]|add|remove <c> <server...>
+  campaign hold <c> <server...> [--until d] [--reason t] [--on-release r]|release <c> <server...> [--now] [--dry-run]|add <c> <server...> [--dry-run]|remove <c> <server...>
+  campaign release|add <c> [server...] [--now] [--again key,key] [--yes]   After the first send (needs CLI 0.12.0): one message per server per campaign.
+                             release, unhold and add first print "will send to: ..." and "already has it, will not send: ...", then ask;
+                             without a terminal add --yes, --dry-run prints and stops. A server that has the message is never sent it
+                             again by release, unhold, resume, move, update or add; only --again <its key> sends a second copy.
+                             add <c> <server> --now gives a late server the original message, its own code and the pending edits and replies.
+                             add <c> <server> --at "<time>" [--tz <zone>] holds the added servers until then, then sends them the same way.
+                             release, unhold, add: --dry-run prints WOULD SEND <server> <partner> (<n> parts) and SKIP <server> <partner>: <reason> for the whole wave; the real run "sent to N partners: a, b"
   campaign confirm <c> [--action start] [--without a,b]|reject <c> --reason t|snooze <c> [--for 30m]
   servers hold <server> --until d [--reason t]|holds|find <text>   workspace holds: a server kept out of every campaign
   notify add --campaign <c>|--all --to discord:x|email:x|webhook:x --events a,b [--digest hourly]|list|remove <id>
@@ -91,6 +150,8 @@ export const USAGE = `indrava <command> [options]
                              [--print-body] the exact JSON sent to POST /posts, on stderr
                              (with --dry-run: printed, nothing sent)
   posts watch <id>           follow a post until every channel is done (see --wait)
+  posts caption <id>         each channel's caption as plain text, ready to paste (TikTok's
+                             inbox carries the video only) [--channel <id|platform|@handle>]
   posts submit <id>          send a draft on its way: for approval where the workspace asks
   posts enqueue <id>         schedule a draft at the next free slot of each channel
                              [--skip-blocked] take channels that cannot publish off the post
@@ -99,14 +160,39 @@ export const USAGE = `indrava <command> [options]
                              set (name or id) or list; queue set-zone --channel ... sets the zone
   posts delete <id>          delete a post
   posts unsend <id>          delete a partner broadcast's messages from Discord
-                             [--partner key ...] only theirs [--part 2] only that part (from 1)
+                             [--partner key key ...] only theirs [--part 2] only that part (from 1)
+                             [--superseded] only the older copies a resend or late send left behind (the
+                             current message stays); with [--dry-run] it lists them and deletes nothing
+  posts resend <id> --partner key ... [--parts 1,2] [--dry-run] [--force]
+                             send its parts again through the partners' current webhook (after
+                             a webhook was replaced: the old messages cannot be edited)
+  posts add-channel <post> <channel ...>   [--dry-run] [--allow-duplicate]
+                             add channels to a saved post, built as if they had been there
+                             when it was scheduled; a published post sends to them now
+  posts remove-channel <post> <channel ...> [--dry-run]   take channels off a post (not its only one)
+  posts backfill <post> --channel <channel ...> [--at now|"2026-12-30 20:00"] [--dry-run]
+                             [--allow-duplicate]
+                             send a published post to one more channel, as the same post;
+                             with a time it waits until then (posts get: backfills;
+                             posts remove-channel calls a waiting one off and dismisses a
+                             failed one; asking again replaces a failed one)
+  posts retry-left-out <post> [--dry-run]
+                             try the channels the post left out again (posts get: leftOut)
   media upload <file>        add an image or video; prints the id for --media
                              [--cache] a file sent before (same content) is not sent again
   posts import <file>        create many posts from a .csv, a JSON array or NDJSON of posts
                              schedule -f bodies (local media paths uploaded)
                              [--mode draft|schedule|queue] [--format ISO|...] (CSV dates)
                              [--timezone Zone] [--dry-run] a row per post: local time, UTC,
-                             channels, problems [--batch-key k] a retry is safe
+                             channels, problems, then what the batch costs per channel (X
+                             credits, YouTube quota) and the rows left out
+                             (balance, already scheduled, left after; on an older API:
+                             "costs unavailable on this server")
+                             [--allow-duplicate] also rows that repeat a post already
+                             planned on the same channel within a day
+                             [--batch-key k] a retry is safe
+                             a post or row may say sameTimeAs: <post id> or alignWith:
+                             <idempotency key> in place of a time: it takes that post's time
                              [--every 1d|12h|30m --at 20:00 --start 2026-12-12 --timezone Zone]
                              posts without a time get one each, in file order, in --timezone
                              or the workspace's zone (days keep the

@@ -1,6 +1,7 @@
 import { spawn } from "node:child_process";
 import { type Channel, channelLabel, connectChannel, planConnect } from "@indrava/sdk";
 import type { Command } from "#/args-types.ts";
+import { setId } from "#/channel-sets.ts";
 import { buildRequest } from "#/operations.ts";
 import { clientId, dryRun } from "#/request-helpers.ts";
 import { sdk } from "#/session.ts";
@@ -15,6 +16,8 @@ export async function channelsConnect(cmd: Command & { name: "channels connect" 
     fields: cmd.fields,
     ...(cmd.invite && cmd.clientName && { clientId: await clientId(apiUrl, cmd.clientName) }),
     ...(cmd.expiresIn && { expiresIn: cmd.expiresIn }),
+    ...(cmd.addToSet && { addToSetId: await setId(apiUrl, cmd.addToSet) }),
+    ...(cmd.templateFrom && { templateFromChannelId: cmd.templateFrom }),
   });
   if (cmd.dryRun) return dryRun(apiUrl, buildRequest(plan.operation, plan.input));
   const done = await connectChannel(client, plan);
